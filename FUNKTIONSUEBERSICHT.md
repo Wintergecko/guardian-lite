@@ -1,6 +1,6 @@
 # Funktionsuebersicht und Roadmap fuer Guardian Lite
 
-Stand: Version 0.28.63 (2026-12-09). Grundlage sind oeffentliche Produktdokumentationen vergleichbarer Komplettschutz-Suiten und der aktuelle Guardian-Code. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
+Stand: Version 0.28.64 (2026-12-09). Grundlage sind oeffentliche Produktdokumentationen vergleichbarer Komplettschutz-Suiten und der aktuelle Guardian-Code. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
 
 ## Kurzfassung
 

@@ -1,3 +1,9 @@
+## 0.28.64 – Plesk-native Modulnavigation
+
+- Richtet die Guardian-Navigation an Plesks horizontalen Tabs mit aktiver Unterstreichung und leichten Dropdown-Menues aus.
+- Entfernt die doppelte Seitentitelzeile und passt die Ansichten fuer schmale Inhaltsbreiten an.
+- Synchronisiert Erweiterungs-, UI-Paket-, Cache-, Dokumentations- und Release-Version auf 0.28.64.
+
 ## 0.28.63 – Weitere Admin-Tools read-only erkennen
 
 - Ergaenzt die bounded Pfad-/Quellmarkerpruefung um phpPgAdmin, SQL Buddy, SQLiteManager und phpLDAPadmin.

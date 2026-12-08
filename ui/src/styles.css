@@ -888,3 +888,184 @@
   .guardian.sentinel-enabled .sentinel-sidebar { position: static; }
   .guardian.sentinel-enabled .sentinel-nav-group ul { background: var(--pul-color-bg-surface, #fff); }
 }
+
+/* Match Plesk extension navigation: a compact horizontal tab row with dropdowns. */
+.guardian.sentinel-enabled .guardian-shell.sentinel-ready {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto;
+  gap: 12px 0;
+}
+
+.guardian.sentinel-enabled .sentinel-sidebar {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  top: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--sentinel-border);
+}
+
+.guardian.sentinel-enabled .sentinel-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: stretch;
+  min-width: 0;
+  overflow: visible;
+}
+
+.guardian.sentinel-enabled .sentinel-nav-group {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.guardian.sentinel-enabled .sentinel-nav-group > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  width: auto;
+  min-height: 40px;
+  padding: 7px 10px 5px;
+  color: var(--pul-color-text, #222);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.guardian.sentinel-enabled .sentinel-nav-group > button:hover,
+.guardian.sentinel-enabled .sentinel-nav-group > button.is-open {
+  color: var(--pul-color-text, #222);
+  background: var(--pul-color-bg-secondary, #f5f5f5);
+}
+
+.guardian.sentinel-enabled .sentinel-nav-group > button.is-active {
+  color: var(--pul-color-text, #222);
+  background: transparent;
+  border-bottom-color: var(--sentinel-primary);
+}
+
+.guardian.sentinel-enabled .sentinel-nav-group > button.is-active.is-open {
+  background: var(--pul-color-bg-secondary, #f5f5f5);
+}
+
+.guardian.sentinel-enabled .sentinel-nav-caret {
+  color: #777;
+  font-size: 10px;
+}
+
+.guardian.sentinel-enabled .sentinel-nav-group ul {
+  top: calc(100% - 1px);
+  left: 0;
+  width: min(280px, calc(100vw - 32px));
+  max-height: min(65vh, 480px);
+  padding: 5px;
+  overflow-y: auto;
+  background: var(--pul-color-bg-surface, #fff);
+  border: 1px solid var(--sentinel-border);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 16%);
+}
+
+.guardian.sentinel-enabled .sentinel-nav-group a {
+  padding: 8px 10px;
+  color: var(--pul-color-text, #222);
+  border-radius: 2px;
+  font-size: 13px;
+}
+
+.guardian.sentinel-enabled .sentinel-nav-group a:hover,
+.guardian.sentinel-enabled .sentinel-nav-group a[aria-current="page"] {
+  color: var(--pul-color-text, #222);
+  background: var(--pul-color-bg-primary-subtle, #eef7fc);
+}
+
+.guardian.sentinel-enabled .sentinel-sidebar-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  align-self: stretch;
+  padding: 0 0 0 12px;
+  border: 0;
+  border-left: 1px solid var(--sentinel-border);
+}
+
+.guardian.sentinel-enabled .sentinel-sidebar-controls label {
+  color: #666;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.guardian.sentinel-enabled .sentinel-sidebar-controls select {
+  width: auto;
+  min-width: 112px;
+}
+
+.guardian.sentinel-enabled .guardian-shell.sentinel-ready .guardian-pages {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.guardian.sentinel-enabled .sentinel-overview,
+.guardian.sentinel-enabled .sentinel-route-header {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.guardian.sentinel-enabled .sentinel-react-content {
+  grid-column: 1;
+  grid-row: 3;
+  margin: 0;
+}
+
+.guardian.sentinel-enabled .guardian-foot {
+  grid-column: 1;
+  grid-row: 4;
+}
+
+@media (max-width: 700px) {
+  .guardian.sentinel-enabled .guardian-shell.sentinel-ready {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+  }
+
+  .guardian.sentinel-enabled .sentinel-sidebar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .guardian.sentinel-enabled .sentinel-nav {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .guardian.sentinel-enabled .sentinel-sidebar-controls {
+    align-self: flex-end;
+    padding: 8px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--sentinel-border);
+  }
+}
+
+@media (max-width: 420px) {
+  .guardian.sentinel-enabled .sentinel-sidebar-controls {
+    align-self: stretch;
+    justify-content: space-between;
+  }
+}

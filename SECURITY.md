@@ -1,4 +1,4 @@
-# Guardian Lite v0.28.63 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.64 – Sicherheitsmodell und Grenzen
 
 ## 0.28.63 – Read-only Admin-Tool-Kandidaten
 

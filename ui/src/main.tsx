@@ -1595,8 +1595,8 @@ function App({ status, exportUrl, dockerUrls }: {
   }
 
   const labels = language === 'de'
-    ? { subtitle: 'Sicherheitsverwaltung für Plesk', available: 'Serverstatus geladen', unavailable: 'Status nicht verfügbar', running: 'Aktiv', stopped: 'Gestoppt', missing: 'Nicht installiert', unknown: 'Unbekannt', blocked: 'Gesperrte IPs', jails: 'Aktive Jails', events: 'Ereignisse (max. 200)', firewall: 'Plesk-Firewall', recent: 'Letzte Ereignisse', noEvents: 'Keine Ereignisse gespeichert.', language: 'Sprache', apply: 'Änderungen sichern und anwenden', backups: 'Sichere Wiederherstellung', noBackups: 'Noch keine Fail2ban-Backups vorhanden.', restore: 'Wiederherstellen' }
-    : { subtitle: 'Security management for Plesk', available: 'Server status loaded', unavailable: 'Status unavailable', running: 'Active', stopped: 'Stopped', missing: 'Not installed', unknown: 'Unknown', blocked: 'Blocked IPs', jails: 'Active jails', events: 'Events (max. 200)', firewall: 'Plesk firewall', recent: 'Recent events', noEvents: 'No events recorded.', language: 'Language', apply: 'Back up and apply changes', backups: 'Safe restore points', noBackups: 'No Fail2ban backups yet.', restore: 'Restore' };
+    ? { subtitle: 'Sicherheitsverwaltung für Plesk', overview: 'Systemstatus', available: 'Serverstatus geladen', unavailable: 'Status nicht verfügbar', running: 'Aktiv', stopped: 'Gestoppt', missing: 'Nicht installiert', unknown: 'Unbekannt', blocked: 'Gesperrte IPs', jails: 'Aktive Jails', events: 'Ereignisse (max. 200)', firewall: 'Plesk-Firewall', recent: 'Letzte Ereignisse', noEvents: 'Keine Ereignisse gespeichert.', language: 'Sprache', apply: 'Änderungen sichern und anwenden', backups: 'Sichere Wiederherstellung', noBackups: 'Noch keine Fail2ban-Backups vorhanden.', restore: 'Wiederherstellen' }
+    : { subtitle: 'Security management for Plesk', overview: 'System status', available: 'Server status loaded', unavailable: 'Status unavailable', running: 'Active', stopped: 'Stopped', missing: 'Not installed', unknown: 'Unknown', blocked: 'Blocked IPs', jails: 'Active jails', events: 'Events (max. 200)', firewall: 'Plesk firewall', recent: 'Recent events', noEvents: 'No events recorded.', language: 'Language', apply: 'Back up and apply changes', backups: 'Safe restore points', noBackups: 'No Fail2ban backups yet.', restore: 'Restore' };
   const lang = language === 'de' ? 'label' : 'english';
 
   return (
@@ -1609,15 +1609,17 @@ function App({ status, exportUrl, dockerUrls }: {
                 type="button"
                 className={`${activeGroup === group.id ? 'is-active' : ''}${openGroup === group.id ? ' is-open' : ''}`}
                 aria-expanded={openGroup === group.id}
+                aria-haspopup="true"
                 onClick={() => {
                   setActiveGroup(group.id);
                   setOpenGroup(openGroup === group.id ? '' : group.id);
                 }}
               >
-                <span>{language === 'de' ? group.label : group.english}</span><span aria-hidden="true">{openGroup === group.id ? '−' : '+'}</span>
+                <span>{language === 'de' ? group.label : group.english}</span>
+                <span className="sentinel-nav-caret" aria-hidden="true">{openGroup === group.id ? '▴' : '▾'}</span>
               </button>
               {openGroup === group.id && (
-                <ul>
+                <ul id={`sentinel-menu-${group.id}`}>
                   {group.items.map((item) => (
                     <li key={item.target}>
                       <a href={`#${item.target}`} onClick={(event) => {
@@ -1626,7 +1628,7 @@ function App({ status, exportUrl, dockerUrls }: {
                         setActiveGroup(group.id);
                         setOpenGroup('');
                         setActiveTarget(item.target);
-                      }}>{item[lang]}</a>
+                      }} aria-current={activeTarget === item.target || (!activeTarget && group.id === 'overview' && item.target === 'guardian-dashboard-top') ? 'page' : undefined}>{item[lang]}</a>
                     </li>
                   ))}
                 </ul>
@@ -1669,7 +1671,7 @@ function App({ status, exportUrl, dockerUrls }: {
       )}
       <section className="sentinel-overview" hidden={Boolean(activeTarget)} aria-label={language === 'de' ? 'Sicherheitsstatus' : 'Security status'}>
         <header className="sentinel-overview-heading">
-          <div><p>{labels.subtitle}</p><h1>Sentinel Security</h1></div>
+          <div><p>{labels.subtitle}</p><h1>{labels.overview}</h1></div>
           <span className={`sentinel-live-state ${status.available ? 'is-live' : 'is-unknown'}`}>
             <i aria-hidden="true" />{status.available ? labels.available : labels.unavailable}
           </span>
