@@ -1,4 +1,4 @@
-# Guardian Lite 0.28.64 – Plesk Security (Linux)
+# Guardian Lite 0.28.65 – Plesk Security (Linux)
 
 **Entwicklungsstand:** Die zwoelf Module des Sentinel-Gesamtauftrags sind noch
 nicht vollstaendig umgesetzt. Implementierung, lokale Tests, offene Funktionen
@@ -38,7 +38,7 @@ Open-Source-Sicherheitszentrale fuer Plesk Obsidian **18.0.55 oder neuer** auf L
 | Malware-Ignore-Listen | SHA-256-Ausnahmen je Domain und domainuebergreifende globale Hash-Liste; Dateien werden weiter gescannt und angezeigt | Globale Ausnahmen unterdruecken Warnungen/Reparaturen auf allen Domains und muessen fuer jeden Inhalt bewusst geprueft werden |
 | Bot-Challenges | Cloudflare Turnstile auf ausgewaehlten PHP-Anmeldepfaden | Eigene Keys, HTTPS, PHP-cURL fuer den Domain-Handler, freie auto_prepend_file-Konfiguration |
 | Diagnose | Sanitisiertes JSON und optionale kurzlebige HTTPS-PHP-Probe | Plesk-Praxistests fuehrt der Betreiber durch |
-| Cronjob-Audit | Manuelle read-only Heuristikpruefung plus optional ClamAV-Signaturscan ueblicher System-/Benutzer-Crondateien; Treffer im Incident-Verlauf | 4-MiB-/45-Sekunden-Limits; keine vollstaendige Malware-Erkennung und keine Aenderungen an Jobs |
+| Cronjob-Audit | Manuelle read-only Heuristikpruefung plus optional ClamAV-Signaturscan ueblicher System-/Benutzer-Crondateien einschliesslich `/etc/anacrontab`; Treffer im Incident-Verlauf | 4-MiB-/45-Sekunden-Limits; keine vollstaendige Malware-Erkennung und keine Aenderungen an Jobs |
 | WordPress-Core | Manuelle WordPress.org-Pruefsummenverifikation via WP-CLI und HTTPS | Root-eigene WP-CLI-Binary und ausgehendes HTTPS; keine Plugins, Themes oder automatische Reparatur |
 | WordPress.org-Plugins | Manuelle Pruefung mit WP-CLI, nicht abgedeckte Plugins werden als uebersprungen aufgefuehrt | Nur Plugins mit WordPress.org-Pruefsummen; kommerzielle/eigene Plugins bleiben ungeprueft; keine Reparatur |
 | WordPress.org-Themes | Read-only Dateivergleich mit HTTPS-Archiv der exakt installierten Version; Abweichungen als Incident | Nur passende WordPress.org-Versionen; keine signierte Herstellerpruefsumme, eigene/kommerzielle Themes ungeprueft, keine Reparatur |
@@ -60,9 +60,9 @@ Das installierbare ZIP liegt im [GitHub-Release](https://github.com/Wintergecko/
 
 ```bash
 # Neuinstallation
-plesk bin extension -i /root/guardian-lite-0.28.64.zip
+plesk bin extension -i /root/guardian-lite-0.28.65.zip
 # Vorhandene Installation aktualisieren
-plesk bin extension -g /root/guardian-lite-0.28.64.zip
+plesk bin extension -g /root/guardian-lite-0.28.65.zip
 # Installierte Erweiterungen anzeigen
 plesk bin extension -l
 ```
@@ -89,7 +89,7 @@ php tests/php_scan_controller_smoke.php
 php tests/plesk_updater_smoke.php
 php tests/php_management_smoke.php
 sudo python3 -m unittest discover -s tests -v
-python3 tools/build_release.py --tag v0.28.64
+python3 tools/build_release.py --tag v0.28.65
 ```
 
 Die Linux-CI prueft Python 3.11/3.12/3.13 auf Ubuntu 22.04/24.04, PHP-Controller und Templates, lokale PHP-HTTP-Requests und echte ModSecurity-HTTP-Limits. Ein gesonderter nativer Buildtest kompiliert Snuffleupagus und prueft Simulation, Blockieren und Rollback mit System-PHP in einer isolierten VM. Das ist kein Nachweis fuer produktive Plesk-FPM-Requests.

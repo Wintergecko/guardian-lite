@@ -1,4 +1,4 @@
-# Weitere Features nach 0.28.64
+# Weitere Features nach 0.28.65
 
 Der umfassende Funktionsvergleich steht in [FUNKTIONSUEBERSICHT.md](FUNKTIONSUEBERSICHT.md). Ergaenzend zu den dortigen Funktionsluecken bleiben folgende eigenstaendige Guardian-Verbesserungen offen:
 
@@ -9,8 +9,8 @@ Diese Punkte sind Vorschlaege aus der Code- und Ablaufpruefung, keine bereits im
 | Hoch | Hersteller-Pruefsummen weiterer CMS | Joomla-Core-Teilpruefung mit unabhängiger, nicht signierter Drittanbieter-Hashliste ist umgesetzt; WordPress-Core, WordPress.org-Plugins und passende Theme-Archive geprueft. Offizielle/signierte Joomla-/Magento-Quellen, Magento-Pruefung und signierte Good-File-Pakete fehlen. Keine automatische Reparatur aus Pruefergebnissen |
 | Hoch | CMS-Datenbankreinigung mit sicherem Backup und Rollback | Read-only ClamAV-Streams fuer WordPress/Joomla/Magento; Herstellersignaturen, Datenbankbereinigung, Backup und Rollback fehlen |
 | Hoch | Plesk-weite priorisierte Allowlist und Greylist | Guardian-IP-Ausnahmen verhindern nur kuenftige Guardian-Sperren; sie schalten keine Firewall frei. Eine echte Whitelist-Prioritaet und Greylist brauchen einen dokumentierten Plesk-Mechanismus und Integrationstests gegen Systemrichtlinien |
-| Hoch | Baseline-/Backup-Aufbewahrung und Speicheranzeige | Speicheranzeige, manuelle Aufbewahrungsvorschau mit bestaetigter Einmal-Bereinigung und 128-MiB-Baseline-Quote je Domain umgesetzt. Backups ausserhalb der verwalteten PHP-/WAF-Metadaten und Reparaturquellenanzeige fehlen |
-| Hoch | Cronjob-Regelausbau und Verifikation | Read-only Heuristiken plus optionale lokale ClamAV-Signaturen sind umgesetzt; breitere Distributionenabdeckung und Tests auf echten Plesk-Distributionen fehlen |
+| Hoch | Baseline-/Backup-Aufbewahrung und Speicheranzeige | Speicheranzeige, manuelle Aufbewahrungsvorschau mit bestaetigter Einmal-Bereinigung und 128-MiB-Baseline-Quote je Domain umgesetzt. Die UI zeigt Quellscan, Adminfreigabe sowie Baseline-ID und Good-File-Hash reparierter Dateien. Backups ausserhalb der verwalteten PHP-/WAF-Metadaten fehlen |
+| Hoch | Cronjob-Regelausbau und Verifikation | Read-only Heuristiken plus optionale lokale ClamAV-Signaturen einschliesslich `/etc/anacrontab` sind umgesetzt; echte Plesk-Tests auf weiteren Distributionen fehlen |
 | Hoch | Echte Plesk-Testmatrix | Reproduzierbare VPS-Tests mit installierten Plesk-Versionen, Debian/Ubuntu/AlmaLinux und mehreren PHP-Handlern; aktuell nicht automatisiert nachgewiesen |
 | Hoch | Transaktionale Service-Rollouts | Aenderungen mit vorher/nachher Diff, FPM-/WAF-Gesundheitsprobe und zeitgesteuerter Ruecknahme, falls ein Betreiber den Rollout nicht bestaetigt |
 | Mittel | PHP-/FPM-Zuordnung pro Domain | Vor einer Handler-Aktivierung alle betroffenen Domains anzeigen und gezielte Handler-/TuxCare-Unterstuetzung ergaenzen |

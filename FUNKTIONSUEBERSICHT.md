@@ -1,6 +1,6 @@
 # Funktionsuebersicht und Roadmap fuer Guardian Lite
 
-Stand: Version 0.28.64 (2026-12-09). Grundlage sind oeffentliche Produktdokumentationen vergleichbarer Komplettschutz-Suiten und der aktuelle Guardian-Code. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
+Stand: Version 0.28.65 (2026-12-09). Grundlage sind oeffentliche Produktdokumentationen vergleichbarer Komplettschutz-Suiten und der aktuelle Guardian-Code. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
 
 ## Kurzfassung
 
@@ -14,7 +14,7 @@ Vergleichbare Komplettschutz-Suiten kombinieren einen serverweiten Netzwerk-Fire
 |---|---|---|
 | Malwaredatei-Scan, Bericht und Historie | Manuelle und geplante ClamAV-Scans pro Domain, Berichte, Historie, FIFO-Warteschlange bis 100 und strikt serielle Worker mit niedriger CPU-Prioritaet | Flexible Zeitplaene, gezielte globale Scan-Auftraege, sichtbare feinere Ressourcenbudgets und ressourcenschonendes Wiederholungsscanning |
 | RapidScan / Cloud-Scan | Lokaler Cache fuer unveraenderte, saubere Dateien; gebunden an Dateisystem-Metadaten, ClamAV-Binary und Signaturdatei-Metadaten; Cache ist begrenzt und invalidiert bei Aenderung | Kein Cloud-Hashabgleich/Whitelist-Feed und keine 5–20x-Leistungszusage; externe Reputations-/Hashquelle benoetigt Datenschutz-/Anbieterfreigabe |
-| System- und Benutzer-Cronjobs | Read-only Heuristiken plus optional lokaler ClamAV-Signaturscan der erfassten Cron-Dateien; 4-MiB-/45-Sekunden-Grenzen, zeigt Regel/Pfad/Zeile oder Signaturname, aendert nichts | Erweiterte Distributionenabdeckung und kuratierte, mit echten Plesk-Distributionen validierte Erkennungsregeln; lokale ClamAV-Signaturen sind kein vollstaendiger Malware-Nachweis |
+| System- und Benutzer-Cronjobs | Read-only Heuristiken plus optional lokaler ClamAV-Signaturscan der erfassten Cron-Dateien, einschliesslich `/etc/anacrontab`; 4-MiB-/45-Sekunden-Grenzen, zeigt Regel/Pfad/Zeile oder Signaturname, aendert nichts | Kuratierte, mit echten Plesk-Distributionen validierte Erkennungsregeln fehlen weiter; lokale ClamAV-Signaturen sind kein vollstaendiger Malware-Nachweis |
 | Live-Datei- und Upload-Scanning | Opt-in inotify-Wache mit gezielter ClamAV-Pruefung; Heartbeat-/Abdeckungsstatus, persistenter Watch-Neuaufbau und Vollscan nach bis zu drei Queue-Ueberlaeufen pro Stunde; danach eingeschraenkter Status | fanotify-Abdeckung, FTP-/HTTP-Upload-Hooks und Dateiarchiv-Workflows |
 | Bereinigung und Wiederherstellung | Manuelle Quarantaene; opt-in Reparatur nur aus bestaetigter Baseline nach sauberem Vollscan; Storage-Ansicht, 512-MiB-Gesamt- und 128-MiB-je-Domain-Baseline- sowie 256-MiB-/200-Eintraege-Backup-Quota und bestaetigte manuelle Loeschung | Sichere Vorschlaege fuer unbekannte Funde, granularere Aufbewahrungsregeln, Backup-Import und Bulk-Aktionen |
 | Ignore List | SHA-256-Ignore-Liste je Domain plus globale domainuebergreifende Hash-Ausnahmen; Inhalte werden weiter gescannt und als ignoriert angezeigt, Warnung/Reparatur wird fuer exakten Inhalt unterdrueckt | Kontrollierte Pfad-Ausnahmen mit Erklaerung/Audit; globale Ausnahmen haben bewusst groesseren Wirkungsradius als Pfadfilter kommerzieller Loesungen |

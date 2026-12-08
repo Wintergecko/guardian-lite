@@ -1,4 +1,4 @@
-# Guardian Lite 0.28.64 – Schutzverwaltung und Plesk-Praxistest
+# Guardian Lite 0.28.65 – Schutzverwaltung und Plesk-Praxistest
 
 Der Turnstile-Anmeldeschutz bietet feste WordPress-, Joomla- und allgemeine Login-Profile. Waehle das Profil je Domain; bekannte API-Pfade und WordPress XML-RPC werden in den neuen Profilen nicht herausgefordert.
 
@@ -217,7 +217,7 @@ Referenzen: [AbuseIPDB CHECK](https://docs.abuseipdb.com/#check-endpoint), [Turn
 
 ## Cronjob-Sicherheitspruefung
 
-Unter **Malware Scanner → CMS- & Cron-Pruefung** kann ein Administrator die gaengigen System- und Benutzer-Cronpfade manuell pruefen lassen. Der read-only Check sucht nach deutlichen Mustern und prueft sicher gelesene Dateien zusaetzlich mit lokalen ClamAV-Signaturen, sofern ClamAV installiert ist. Fuer den Signaturscan kopiert Guardian die begrenzten Inhalte in ein privates temporaeres Verzeichnis (maximal 4 MiB insgesamt und 45 Sekunden); der Pfad und Signaturname erscheinen im Bericht. Treffer erscheinen auch im Incident-Verlauf. Bei heuristischen Treffern werden nur Datei, Zeilennummer und Regelkennung gezeigt, nicht der Befehlstext. Guardian deaktiviert oder loescht keine Cronjobs.
+Unter **Malware Scanner → CMS- & Cron-Pruefung** kann ein Administrator gaengige System- und Benutzer-Cronpfade manuell pruefen lassen. Die festen Quellen umfassen `/etc/crontab`, `/etc/anacrontab`, `/etc/cron.*`, `/etc/cron.d`, `/var/spool/cron` und `/var/spool/cron/crontabs` fuer gaengige Debian-/Ubuntu- und RHEL-/AlmaLinux-Layouts. Der read-only Check sucht nach deutlichen Mustern und prueft sicher gelesene Dateien zusaetzlich mit lokalen ClamAV-Signaturen, sofern ClamAV installiert ist. Fuer den Signaturscan kopiert Guardian die begrenzten Inhalte in ein privates temporaeres Verzeichnis (maximal 4 MiB insgesamt und 45 Sekunden); der Pfad und Signaturname erscheinen im Bericht. Treffer erscheinen auch im Incident-Verlauf. Bei heuristischen Treffern werden nur Datei, Zeilennummer und Regelkennung gezeigt, nicht der Befehlstext. Guardian deaktiviert oder loescht keine Cronjobs.
 
 Auch ClamAV ist nur ein lokaler Signaturnachweis und kein Malware-Vollscan oder Ersatz fuer proprietaere Cron-Erkennung. Ein sauberer Bericht beweist nicht, dass alle Cronjobs harmlos sind. Ungewoehnlich grosse Dateien, Symlinks und nicht lesbare Quellen werden ausgelassen; das Ergebnis markiert eine unvollstaendige Pruefung. Fehlt ClamAV, bleibt die Heuristikpruefung verfuegbar und der Signaturstatus wird als nicht ausgefuehrt angezeigt.
 

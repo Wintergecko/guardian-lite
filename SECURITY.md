@@ -1,4 +1,10 @@
-# Guardian Lite v0.28.64 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.65 – Sicherheitsmodell und Grenzen
+
+## 0.28.65 – Baseline-Herkunft und Anacron
+
+- Baseline-Herkunft wird nur aus dem root-privaten Manifest angezeigt; die UI markiert Administratorfreigaben ausdruecklich als nicht hersteller-signiert.
+- Reparaturberichte zeigen die verwendete Baseline-ID und den SHA-256 des eingespielten Good-Files.
+- Der read-only Cronjob-Scan liest zusaetzlich `/etc/anacrontab`; die vorhandenen Datei-, Zeit- und Ergebnisgrenzen gelten weiter.
 
 ## 0.28.63 – Read-only Admin-Tool-Kandidaten
 

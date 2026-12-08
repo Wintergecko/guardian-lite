@@ -39,6 +39,15 @@ class ScanUiTests(unittest.TestCase):
         self.assertIn("$storage['baseline_domain_quota_bytes']", management)
         self.assertIn("$storage['baseline_usage_by_domain']", management)
 
+    def test_baseline_repair_source_and_hash_are_visible(self):
+        management = (ROOT / 'plib/views/scripts/index/management.phtml').read_text()
+        manager = (ROOT / 'sbin/guardian-manager').read_text()
+        self.assertIn("'source_scan': source_scan", manager)
+        self.assertIn("'administrator_attested': manifest.get('trust') == BASELINE_TRUST_MARKER", manager)
+        self.assertIn('Quelle / Freigabe', management)
+        self.assertIn('Reparaturquelle: Baseline', management)
+        self.assertIn("$finding['repaired_sha256']", management)
+
     def test_sentinel_styles_inherit_plesk_theme_tokens(self):
         css = (ROOT / 'ui/src/styles.css').read_text()
         self.assertIn('--pul-color-bg-surface-base', css)
@@ -191,6 +200,6 @@ class ScanUiTests(unittest.TestCase):
 
     def test_versions(self):
         version = ET.parse(ROOT / 'meta.xml').getroot().findtext('version')
-        self.assertEqual(version, '0.28.64')
+        self.assertEqual(version, '0.28.65')
         for file in ('plib/controllers/IndexController.php', 'plib/views/scripts/index/index.phtml'):
             self.assertIn(version, (ROOT / file).read_text())

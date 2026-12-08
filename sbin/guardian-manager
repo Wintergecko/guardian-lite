@@ -44,6 +44,7 @@ VERSION = re.compile(r'^8\.[0-5]$')
 HEX = re.compile(r'^[a-f0-9]{64}$')
 BASELINE_QUOTA_BYTES = 512 * 1024 * 1024
 BASELINE_DOMAIN_QUOTA_BYTES = 128 * 1024 * 1024
+BASELINE_TRUST_MARKER = 'administrator-attested; not vendor-authenticated'
 BACKUP_QUOTA_BYTES = 256 * 1024 * 1024
 MAX_BACKUPS = 200
 CRS_GPG_FINGERPRINT = '36006F0E0BA167832158821138EEACA1AB8A6E72'
@@ -103,7 +104,7 @@ JOOMLA_CHECKSUM_MAX_FILE_BYTES = 64 * 1024 * 1024
 JOOMLA_CHECKSUM_MAX_FINDINGS = 100
 BEGIN = '; BEGIN GUARDIAN MANAGED\n'
 END = '; END GUARDIAN MANAGED\n'
-CRON_FILES = (pathlib.Path('/etc/crontab'),)
+CRON_FILES = (pathlib.Path('/etc/crontab'), pathlib.Path('/etc/anacrontab'))
 CRON_DIRS = (pathlib.Path('/etc/cron.d'), pathlib.Path('/etc/cron.hourly'),
              pathlib.Path('/etc/cron.daily'), pathlib.Path('/etc/cron.weekly'),
              pathlib.Path('/etc/cron.monthly'), pathlib.Path('/var/spool/cron'),
@@ -1440,12 +1441,19 @@ def baseline_inventory(settings=None):
         except OSError:
             continue
         manifest = h.read_json(folder / 'manifest.json', {}, max_bytes=2_000_000)
+        if not isinstance(manifest, dict):
+            manifest = {}
         usage = directory_usage(folder)
-        domain = manifest.get('domain', '') if isinstance(manifest, dict) else ''
+        domain = manifest.get('domain', '')
+        source_scan = manifest.get('scan', '')
+        if not isinstance(source_scan, str) or not h.JOB_ID.fullmatch(source_scan):
+            source_scan = ''
         result.append({'id': folder.name, 'domain': domain if h.valid_domain(domain) else '',
-                       'created_at': manifest.get('created_at', '') if isinstance(manifest, dict) else '',
+                       'created_at': manifest.get('created_at', ''),
                        'files': len(manifest.get('files', {})) if isinstance(manifest.get('files'), dict) else 0,
                        'bytes': usage['bytes'], 'incomplete': not bool(manifest) or usage['incomplete'],
+                       'source_scan': source_scan,
+                       'administrator_attested': manifest.get('trust') == BASELINE_TRUST_MARKER,
                        'active': isinstance(active.get(domain), dict) and active[domain].get('id') == folder.name,
                        'autorepair': any(value == folder.name for value in autorepair.values())})
     return result
@@ -1732,7 +1740,7 @@ def baseline(domain, trusted):
             raise ValueError('Keine geeigneten Dateien fuer Baseline vorhanden.')
         info = {'id': token, 'domain': domain, 'docroot': str(docroot), 'uid': uid, 'gid': gid,
                 'files': entries, 'created_at': h.utc_now(), 'scan': latest['id'],
-                'trust': 'administrator-attested; not vendor-authenticated'}
+                'trust': BASELINE_TRUST_MARKER}
         h.write_json(destination / 'manifest.json', info)
         captured_bytes = directory_usage(destination)['bytes']
         if baseline_bytes + captured_bytes > BASELINE_QUOTA_BYTES:
@@ -3317,7 +3325,7 @@ def joomla_checksum_fetch(version):
     if not JOOMLA_VERSION.fullmatch(version):
         raise ValueError('Ungueltige Joomla-Version fuer die Pruefsummenabfrage.')
     url = 'https://getpanopticon.com/checksums/joomla/%s/sha256.json.gz' % version
-    request = urllib.request.Request(url, headers={'User-Agent': 'Guardian-Lite/0.28.64 joomla-integrity',
+    request = urllib.request.Request(url, headers={'User-Agent': 'Guardian-Lite/0.28.65 joomla-integrity',
                                                    'Accept': 'application/gzip'})
 
     class SameHostRedirects(urllib.request.HTTPRedirectHandler):

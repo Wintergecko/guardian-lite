@@ -1,3 +1,9 @@
+## 0.28.65 – Baseline-Herkunft und Anacron-Pruefung
+
+- Zeigt bei Good-File-Baselines den sauberen Quellscan und die ausdrueckliche Administratorfreigabe; reparierte Funde nennen Baseline-ID und Good-File-SHA-256.
+- Nimmt `/etc/anacrontab` in die read-only Cronjob-Pruefung auf, zusaetzlich zu Cron-Verzeichnissen und Benutzer-Spools gaengiger Linux-Layouts.
+- Synchronisiert Erweiterungs-, UI-Paket-, Cache-, Dokumentations- und Release-Version auf 0.28.65.
+
 ## 0.28.64 – Plesk-native Modulnavigation
 
 - Richtet die Guardian-Navigation an Plesks horizontalen Tabs mit aktiver Unterstreichung und leichten Dropdown-Menues aus.
