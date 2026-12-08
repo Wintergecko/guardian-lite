@@ -1,3 +1,11 @@
+## 0.28.61 – Baseline-Speicherquote je Domain
+
+- Begrenzt gespeicherte Good-File-Baselines zusaetzlich auf 128 MiB je Domain; die globale Grenze bleibt 512 MiB.
+- Zeigt Verbrauch, Domain-Quote und verfuegbaren Speicher im Plesk-Speicherbereich an.
+- Entfernt unvollstaendige Baselines bei Ueberschreitung der globalen oder Domain-Quote.
+- Lehnt neue Baselines ab, wenn vorhandener Baseline-Speicher nicht vollstaendig gemessen werden kann.
+- Synchronisiert Erweiterungs-, UI-Cache-, Dokumentations- und Release-Version auf 0.28.61.
+
 ## 0.28.60 – CMS-spezifische Bot-Challenge-Profile
 
 - Fuehrt feste WordPress-, Joomla- und allgemeine Login-Profile fuer Turnstile ein; API-Pfade und WordPress XML-RPC bleiben ausserhalb der neuen Profile.

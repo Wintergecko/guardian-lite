@@ -249,6 +249,9 @@ class ManagementTests(unittest.TestCase):
         self.assertTrue(inventory[0]['active'])
         self.assertGreater(inventory[0]['bytes'], 0)
         self.assertEqual(m.storage_status()['areas']['baselines']['bytes'], inventory[0]['bytes'])
+        storage, _, _ = m.storage_snapshot()
+        self.assertEqual(storage['baseline_domain_quota_bytes'], m.BASELINE_DOMAIN_QUOTA_BYTES)
+        self.assertEqual(storage['baseline_usage_by_domain']['example.com'], inventory[0]['bytes'])
         m.repair_set('example.com', 'on')
         with self.assertRaisesRegex(ValueError, 'automatische Reparatur'):
             m.baseline_delete(token, 'example.com')
@@ -331,6 +334,32 @@ class ManagementTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '512 MiB'):
                 m.baseline('example.com', True)
         self.assertEqual(list((m.root() / 'baselines').iterdir()), [])
+
+    def test_baseline_domain_quota_removes_partial_capture(self):
+        self.write_site('index.php', b'GOOD')
+        self.clean_report()
+        with mock.patch.object(m, 'BASELINE_DOMAIN_QUOTA_BYTES', 8):
+            with self.assertRaisesRegex(ValueError, 'je Domain'):
+                m.baseline('example.com', True)
+        self.assertEqual(list((m.root() / 'baselines').iterdir()), [])
+
+    def test_baseline_quota_rejects_incomplete_inventory(self):
+        self.write_site('index.php', b'GOOD')
+        self.clean_report()
+        with mock.patch.object(m, 'directory_usage', return_value={
+                'bytes': 0, 'files': 0, 'incomplete': True}):
+            with self.assertRaisesRegex(ValueError, 'Speichermessung unvollstaendig'):
+                m.baseline('example.com', True)
+        self.assertEqual(list((m.root() / 'baselines').iterdir()), [])
+
+    def test_storage_snapshot_rebuilds_legacy_cache_without_domain_quota(self):
+        old_storage = m.storage_status()
+        m.h.write_json(m.root() / 'storage-cache.json', {
+            'epoch': time.time(), 'storage': old_storage, 'baselines': []})
+        storage, baselines, _ = m.storage_snapshot()
+        self.assertEqual(baselines, [])
+        self.assertEqual(storage['baseline_domain_quota_bytes'], m.BASELINE_DOMAIN_QUOTA_BYTES)
+        self.assertEqual(storage['baseline_usage_by_domain'], {})
 
     def test_cron_audit_reports_suspicious_patterns_without_changing_sources(self):
         cron_root = self.base / 'cron'

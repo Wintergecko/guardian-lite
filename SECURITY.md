@@ -1,4 +1,11 @@
-# Guardian Lite v0.28.60 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.61 – Sicherheitsmodell und Grenzen
+
+## 0.28.61 – Baseline-Quota je Domain
+
+- Begrenzt die Summe gespeicherter Good-File-Baselines auf 128 MiB je Domain und 512 MiB insgesamt.
+- Prueft sowohl beim Erfassen als auch nach dem Schreiben des Manifests; unvollstaendige Baselines werden bei Quota-Fehlern entfernt.
+- Lehnt neue Aufnahmen ab, wenn bestehende Baseline-Dateien wegen unvollstaendiger Inventarmessung nicht sicher in die Quoten einbezogen werden koennen.
+- Zeigt Verbrauch und Restquote je Domain in der Plesk-Verwaltung an. Historische Baselines werden nicht automatisch geloescht.
 
 ## 0.28.60 – Feste Turnstile-Login-Profile
 

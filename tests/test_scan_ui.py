@@ -33,6 +33,19 @@ class ScanUiTests(unittest.TestCase):
         self.assertIn('data-guardian-scan-running', management)
         self.assertIn('.guardian-state.is-bad', css)
 
+    def test_baseline_storage_quota_is_visible_per_domain(self):
+        management = (ROOT / 'plib/views/scripts/index/management.phtml').read_text()
+        self.assertIn('Baseline-Verbrauch je Domain', management)
+        self.assertIn("$storage['baseline_domain_quota_bytes']", management)
+        self.assertIn("$storage['baseline_usage_by_domain']", management)
+
+    def test_sentinel_styles_inherit_plesk_theme_tokens(self):
+        css = (ROOT / 'ui/src/styles.css').read_text()
+        self.assertIn('--pul-color-bg-surface-base', css)
+        self.assertIn('--pul-color-bg-sidebar', css)
+        self.assertIn('--pul-color-text-link', css)
+        self.assertIn('border-radius: 2px;', css)
+
     def test_long_operations_show_busy_bar_without_cancelled_confirms(self):
         js = (ROOT / 'htdocs/js/guardian-tabs.js').read_text()
         for operation in ('crs-stage', 'cloud-save', 'baseline-create', 'repair-set', 'wp-db-scan',
@@ -176,6 +189,6 @@ class ScanUiTests(unittest.TestCase):
 
     def test_versions(self):
         version = ET.parse(ROOT / 'meta.xml').getroot().findtext('version')
-        self.assertEqual(version, '0.28.60')
+        self.assertEqual(version, '0.28.61')
         for file in ('plib/controllers/IndexController.php', 'plib/views/scripts/index/index.phtml'):
             self.assertIn(version, (ROOT / file).read_text())
