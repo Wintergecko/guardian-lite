@@ -246,16 +246,38 @@ class NewFeatureTests(unittest.TestCase):
             phpmyadmin_dir.mkdir()
             phpmyadmin = phpmyadmin_dir / 'index.php'
             phpmyadmin.write_bytes(b'<!doctype html><title>phpMyAdmin</title>')
+            phppgadmin_dir = root / 'phpPgAdmin-7.13.0'
+            phppgadmin_dir.mkdir()
+            phppgadmin = phppgadmin_dir / 'index.php'
+            phppgadmin.write_bytes(b'<!doctype html><title>phpPgAdmin PostgreSQL administration</title>')
+            sqlbuddy_dir = root / 'sqlbuddy-1.3.3'
+            sqlbuddy_dir.mkdir()
+            sqlbuddy = sqlbuddy_dir / 'index.php'
+            sqlbuddy.write_bytes(b'<!doctype html><title>SQL Buddy database administration</title>')
+            sqlitemanager_dir = root / 'SQLiteManager-1.2.4'
+            sqlitemanager_dir.mkdir()
+            sqlitemanager = sqlitemanager_dir / 'index.php'
+            sqlitemanager.write_bytes(b'<?php // SQLiteManager database administration')
+            phpldapadmin_dir = root / 'phpLDAPadmin-2.3.13'
+            phpldapadmin_dir.mkdir()
+            phpldapadmin = phpldapadmin_dir / 'index.php'
+            phpldapadmin.write_bytes(b'<!doctype html><title>phpLDAPadmin LDAP administration</title>')
             (root / 'adminer.php.bak').write_bytes(b'Adminer adminer.org')
             (root / 'adminer-copy.php').write_bytes(b'<?php echo "hello";')
             (root / 'linked-adminer.php').symlink_to(adminer)
+            sqlbuddy_decoy = root / 'sqlbuddy-1.3.3.php'
+            sqlbuddy_decoy.write_bytes(b'<?php // SQL Buddy outside its application directory')
 
             result = h.admin_tool_candidates(root)
 
             self.assertEqual({(item['tool'], item['path']) for item in result['findings']}, {
                 ('Adminer', 'adminer-4.8.1.php'), ('TinyFileManager', 'filemanager.php'),
                 ('phpMiniAdmin', 'phpminiadmin.php'), ('phpLiteAdmin', 'phpliteadmin.php'),
-                ('phpMyAdmin', 'phpMyAdmin/index.php')})
+                ('phpMyAdmin', 'phpMyAdmin/index.php'),
+                ('phpPgAdmin', 'phpPgAdmin-7.13.0/index.php'),
+                ('SQL Buddy', 'sqlbuddy-1.3.3/index.php'),
+                ('SQLiteManager', 'SQLiteManager-1.2.4/index.php'),
+                ('phpLDAPadmin', 'phpLDAPadmin-2.3.13/index.php')})
             self.assertTrue(all(len(item['sha256']) == 64 for item in result['findings']))
             self.assertTrue(result['incomplete'])  # Symlink skipped; never followed.
             self.assertFalse(result['truncated'])

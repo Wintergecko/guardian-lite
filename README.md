@@ -1,4 +1,4 @@
-# Guardian Lite 0.28.62 – Plesk Security (Linux)
+# Guardian Lite 0.28.63 – Plesk Security (Linux)
 
 **Entwicklungsstand:** Die zwoelf Module des Sentinel-Gesamtauftrags sind noch
 nicht vollstaendig umgesetzt. Implementierung, lokale Tests, offene Funktionen
@@ -33,7 +33,7 @@ Open-Source-Sicherheitszentrale fuer Plesk Obsidian **18.0.55 oder neuer** auf L
 | Good-File-Reparatur | Baselines, manuelle und opt-in automatische Reparatur nach Vollscans, Rollback | Admin-freigegebene Quelle; keine Hersteller-Signatur; unbekannte Dateien bleiben unveraendert |
 | Speicherverwaltung | Speicherbedarf und freier Datentraeger; Baseline-Quota 512 MiB gesamt und 128 MiB je Domain, Backup-Quota 256 MiB / 200 Eintraege; manuelle Einzelloeschung und bestaetigte Aufbewahrungsvorschau | Keine automatische Bereinigung; aktive Rollback-Quellen und die drei neuesten Wiederherstellungspunkte je Typ/Ziel bleiben geschuetzt |
 | Aenderungsprotokoll | Schreibende Manager-Aktionen mit Plesk-Akteur, hashverkettetem Journal, Konfigurations-Fingerprints, Backup-IDs und JSON-Export | Root-privates lokales Journal; kein automatischer externer Log-Sink; maximal 10 MiB, danach werden Schreibaktionen bis zur Archivierung abgelehnt |
-| Admin-Tool-Pruefung | Domain-Scan erkennt begrenzt Adminer, TinyFileManager, phpMiniAdmin, phpLiteAdmin und phpMyAdmin per Pfad-/Quelltextmarker; Hinweise bleiben getrennt von Malware | Heuristik, keine vollstaendige Tool-Datenbank; keine automatische Aenderung |
+| Admin-Tool-Pruefung | Domain-Scan erkennt begrenzt Adminer, TinyFileManager, phpMiniAdmin, phpLiteAdmin, phpMyAdmin, phpPgAdmin, SQL Buddy, SQLiteManager und phpLDAPadmin per Pfad-/Quelltextmarker; Hinweise bleiben getrennt von Malware | Heuristik, keine vollstaendige Tool-Datenbank; keine automatische Aenderung |
 | Cloud-Reputation | Manuelle AbuseIPDB-Abfrage, Schema-Pruefung und Stunden-Cache | Eigener API-Key und Zustimmung; keine automatischen Meldungen/Sperren |
 | Malware-Ignore-Listen | SHA-256-Ausnahmen je Domain und domainuebergreifende globale Hash-Liste; Dateien werden weiter gescannt und angezeigt | Globale Ausnahmen unterdruecken Warnungen/Reparaturen auf allen Domains und muessen fuer jeden Inhalt bewusst geprueft werden |
 | Bot-Challenges | Cloudflare Turnstile auf ausgewaehlten PHP-Anmeldepfaden | Eigene Keys, HTTPS, PHP-cURL fuer den Domain-Handler, freie auto_prepend_file-Konfiguration |
@@ -60,9 +60,9 @@ Das installierbare ZIP liegt im [GitHub-Release](https://github.com/Wintergecko/
 
 ```bash
 # Neuinstallation
-plesk bin extension -i /root/guardian-lite-0.28.62.zip
+plesk bin extension -i /root/guardian-lite-0.28.63.zip
 # Vorhandene Installation aktualisieren
-plesk bin extension -g /root/guardian-lite-0.28.62.zip
+plesk bin extension -g /root/guardian-lite-0.28.63.zip
 # Installierte Erweiterungen anzeigen
 plesk bin extension -l
 ```
@@ -89,7 +89,7 @@ php tests/php_scan_controller_smoke.php
 php tests/plesk_updater_smoke.php
 php tests/php_management_smoke.php
 sudo python3 -m unittest discover -s tests -v
-python3 tools/build_release.py --tag v0.28.62
+python3 tools/build_release.py --tag v0.28.63
 ```
 
 Die Linux-CI prueft Python 3.11/3.12/3.13 auf Ubuntu 22.04/24.04, PHP-Controller und Templates, lokale PHP-HTTP-Requests und echte ModSecurity-HTTP-Limits. Ein gesonderter nativer Buildtest kompiliert Snuffleupagus und prueft Simulation, Blockieren und Rollback mit System-PHP in einer isolierten VM. Das ist kein Nachweis fuer produktive Plesk-FPM-Requests.

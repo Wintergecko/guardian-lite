@@ -1,3 +1,10 @@
+## 0.28.63 – Weitere Admin-Tools read-only erkennen
+
+- Ergaenzt die bounded Pfad-/Quellmarkerpruefung um phpPgAdmin, SQL Buddy, SQLiteManager und phpLDAPadmin.
+- Erkennt versionierte Anwendungsverzeichnisse; Tests decken positive Installationspfade und einen gleichnamigen Negativkandidaten ab.
+- Die Funde bleiben manuelle Pruefhinweise. Die Erkennung veraendert, quarantiniert oder repariert keine Datei.
+- Synchronisiert Erweiterungs-, UI-Paket-, Cache-, Dokumentations- und Release-Version auf 0.28.63.
+
 ## 0.28.62 – Plesk-natives Dashboard-Layout
 
 - Passt Dashboard-Karten, Text, Statusfarben und Zeitraum-Schaltflaechen an Plesks Oberflaechenstil an.

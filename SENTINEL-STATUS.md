@@ -1,4 +1,4 @@
-# Sentinel Security: Liefer- und Pruefstatus 0.28.62
+# Sentinel Security: Liefer- und Pruefstatus 0.28.63
 
 Stand: 9. Dezember 2026. Dieses Paket ist ein Entwicklungsstand der vorhandenen
 Plesk-Erweiterung `guardian-lite`. Der gesamte Entwicklungsauftrag mit zwoelf
@@ -9,11 +9,18 @@ auf Ubuntu 24.04 oder Debian mit Plesk wurde in dieser Sitzung nicht nachgewiese
 
 [ARCHITEKTUR.md](ARCHITEKTUR.md) dokumentiert die Komponenten,
 Vertrauensgrenzen und alle zwoelf Module mit konkreten Luecken. Die
-Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.62
+Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.63
 aktualisiert.
 Die Erweiterung nutzt weiterhin denselben Plesk-Controller, dieselbe Extension-ID,
 dieselben Datenverzeichnisse sowie die vorhandenen React-/TypeScript- und
 serverseitigen Ansichten. Dieses Update fuehrt keine Datenmigration durch.
+
+## In 0.28.63 ergaenzt
+
+- Erweitert die read-only Admin-Tool-Suche um phpPgAdmin, SQL Buddy, SQLiteManager und phpLDAPadmin mit versionierten Installationspfaden.
+- Positive und negative Fixtures belegen die Pfad-/Quellmarkerbindung; Groessen-, Laufzeit- und Ergebnisgrenzen bleiben aktiv.
+- Gesamte Python-Test-Suite im isolierten transienten systemd-Service auf Debian 13.8 / Plesk 18.0.82.5: 242 Tests, einer uebersprungen; drei PHP-Smoke-Tests und PHP-Syntaxpruefungen bestanden.
+- Testserver erfolgreich von v0.28.62 auf v0.28.63 aktualisiert; Plesk-Ansicht nach dem Upgrade erneut geladen und visuell geprueft.
 
 ## In 0.28.62 ergaenzt und geprueft
 
@@ -363,9 +370,9 @@ Die bestehenden Teilfunktionen bleiben erhalten. Offen bleiben insbesondere:
    `/var/lib/guardian-lite/` sichern. Das Entwicklungs-ZIP nicht als bereits
    produktionsgeprueft behandeln.
 2. Die SHA-256-Datei zusammen mit dem ZIP auf den Testserver uebertragen und dort
-   mit `sha256sum -c guardian-lite-0.28.62.zip.sha256` pruefen.
-3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.62.zip`.
-   Update: `plesk bin extension -g /root/guardian-lite-0.28.62.zip`.
+   mit `sha256sum -c guardian-lite-0.28.63.zip.sha256` pruefen.
+3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.63.zip`.
+   Update: `plesk bin extension -g /root/guardian-lite-0.28.63.zip`.
 4. Als direkt angemeldeter Plesk-Administrator oeffnen, Diagnose ausfuehren und
    vorhandene Routen, Einstellungen, Scans und Wiederherstellungsdaten pruefen.
 5. Firewall-Apply/Confirm/Rollback ausschliesslich auf einem isolierten

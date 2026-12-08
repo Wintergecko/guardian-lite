@@ -1,4 +1,10 @@
-# Guardian Lite v0.28.62 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.63 – Sicherheitsmodell und Grenzen
+
+## 0.28.63 – Read-only Admin-Tool-Kandidaten
+
+- Ergaenzt phpPgAdmin, SQL Buddy, SQLiteManager und phpLDAPadmin als moegliche Web-Admin-Oberflaechen.
+- Ein Treffer verlangt einen passenden Anwendungs-/Versionspfad und einen passenden Marker im PHP-Quelltext; gleichnamige Dateien ausserhalb des Anwendungsverzeichnisses werden nicht als Treffer gewertet.
+- Die Pruefung ist zeit-, datei-, groessen- und ergebnisbegrenzt und veraendert keine Website-Datei.
 
 ## 0.28.61 – Baseline-Quota je Domain
 

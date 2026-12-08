@@ -1,6 +1,6 @@
 # Funktionsuebersicht und Roadmap fuer Guardian Lite
 
-Stand: Version 0.28.62 (2026-12-09). Grundlage sind oeffentliche Produktdokumentationen vergleichbarer Komplettschutz-Suiten und der aktuelle Guardian-Code. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
+Stand: Version 0.28.63 (2026-12-09). Grundlage sind oeffentliche Produktdokumentationen vergleichbarer Komplettschutz-Suiten und der aktuelle Guardian-Code. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
 
 ## Kurzfassung
 
@@ -29,7 +29,7 @@ Vergleichbare Komplettschutz-Suiten kombinieren einen serverweiten Netzwerk-Fire
 | IDS / Incidents | ModSecurity-Logs, Fail2Ban-Status, Guardian-Incidents; optional lesender CrowdSec-Connector fuer lokale aktive Entscheidungen, einzelne IP-`ban`-Entscheidungen koennen ueber den bestaetigten Plesk-Firewallablauf vorbereitet werden | Kein automatisches Enforcement/kein Bouncer, keine importierten Netzbereiche, kein OSSEC-Audit, keine Ereigniskorrelation, Geo-/ASN-Anreicherung oder Zeitreihen. CrowdSec-Szenarien und optionale Community-/Cloud-Listen muessen Betreiber selbst installieren/aktivieren; kein Ersatz fuer kommerzielle Reputationsdienste |
 | Brute-Force fuer SSH/Mail | Bestehende Fail2Ban-Jails anzeigen und manuell bedienen | Vorgepruefte Jail-Vorlagen und Zuordnung von Login-Fehlern zu zeitlich begrenzten Aktionen. PAM/Dovecot-/Exim-Module muessen mit Plesk-Diensten kompatibel getestet werden. |
 | Benachrichtigungen und Hooks | Gedrosselte Malware-Mailwarnungen, root-private Outbox bis 100 Eintraege, bis zu sechs Backoff-Wiederholungen, manueller Retry und Fehlerstatus; JSON-Ereignisexport | Konfigurierbare Ereignistypen, sichere lokale Hooks/Webhooks, Bounce-/Empfangsbestaetigung und Zustellstatus hinter lokalem Transport |
-| Admin-Tools-Erkennung | Begrenzte read-only Kandidatenpruefung fuer Adminer, TinyFileManager, phpMiniAdmin, phpLiteAdmin und phpMyAdmin nach Pfad-/Dateiname und Quelltextmarker; getrennte Warnung mit SHA-256, keine Dateiaktion | Weitere gepflegte Tool-/Versionsmarker und reale Testfixtures. Kommerzielle Loesungen koennen solche Dateien automatisch leeren; Guardian fordert manuelle Bewertung und Aktion |
+| Admin-Tools-Erkennung | Begrenzte read-only Kandidatenpruefung fuer Adminer, TinyFileManager, phpMiniAdmin, phpLiteAdmin, phpMyAdmin, phpPgAdmin, SQL Buddy, SQLiteManager und phpLDAPadmin; versionierte Pfadvarianten und positive/negative Fixtures; getrennte Warnung mit SHA-256, keine Dateiaktion | Keine automatische Deaktivierung oder Bereinigung; weitere Produkte brauchen eigene sichere Marker und Fixtures. Kommerzielle Loesungen koennen Dateien automatisch leeren; Guardian fordert manuelle Bewertung und Aktion |
 | Low-Resource-Modus | Kein globaler Ressourcenmodus; einzelne Scanner/Waechter sind begrenzt | Sichtbare CPU-/RAM- und Zeitbudgets mit pausierbaren Hintergrundaufgaben. Schutzmodule duerfen dabei nicht stillschweigend abgeschaltet werden |
 | KernelCare / Patch Management | Nicht umgesetzt | Status-/Lizenzintegration mit KernelCare. Rebootlose Kernel-Patches sind ein separater, lizenzierter Dienst und werden nicht von Guardian selbst entwickelt. |
 | Dashboard, Advisor, Nutzerfunktionen | Neu geordnetes Seitenmenue; Incident-Dashboard mit 24h/7d/30d-Zeitreihe, Schweregradkennzahlen, Suche und Filtern fuer bis zu 200 letzte Serverereignisse | Keine persistente Langzeitaggregation, Heatmaps/Geo-Karte, Sicherheits-Advisor, rollen-/kundenbezogene Freigaben oder Feature-Steuerung pro Subscription |
@@ -64,7 +64,7 @@ Die Referenzdokumentation fuehrt weitere Schutzprodukte als separate Produktdoku
 5. **PHP-Laufzeiterkennung:** Zunaechst messbarer Log-Modus mit Testfixtures und PHP-Handlermatrix; Blockieren bleibt Opt-in und wird nur fuer nachweislich abgedeckte Handler angeboten.
 6. **Datenbank und externe Dienste:** Read-only SQL-Scan und Anbieter-/Datenschutzentscheidung vor Bereinigung oder neuen Cloud-Reputationsquellen.
 7. **Optionale Betriebssystem-Patches:** KernelCare-Status/Integration separat; keine automatische Kernel-/Paketaktualisierung innerhalb der Guardian-Erweiterung.
-8. **Server-Integritaet:** Cronjob-Signaturpruefung und Heuristiken mit Distributionenpfaden und Testfixtures erweitern; danach Systemdienst-/Konfigurationsauffaelligkeiten und weitere Admin-Tool-Marker erfassen. Nur lesend und mit manueller Bewertung.
+8. **Server-Integritaet:** Cronjob-Signaturpruefung und Heuristiken mit Distributionenpfaden und Testfixtures erweitern; danach Systemdienst-/Konfigurationsauffaelligkeiten erfassen. Nur lesend und mit manueller Bewertung.
 
 Alle systemweiten Aktionen bleiben standardmaessig aus und werden ausschliesslich auf dem separaten Plesk-Testserver geprueft. Keine echte Plesk-Installation oder Firewall-Aktivierung wird durch CI vorgetaeuscht.
 

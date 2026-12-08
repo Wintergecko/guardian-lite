@@ -1,4 +1,4 @@
-# Weitere Features nach 0.28.62
+# Weitere Features nach 0.28.63
 
 Der umfassende Funktionsvergleich steht in [FUNKTIONSUEBERSICHT.md](FUNKTIONSUEBERSICHT.md). Ergaenzend zu den dortigen Funktionsluecken bleiben folgende eigenstaendige Guardian-Verbesserungen offen:
 
@@ -20,7 +20,7 @@ Diese Punkte sind Vorschlaege aus der Code- und Ablaufpruefung, keine bereits im
 | Mittel | Zentraler Audit-Verlauf | Lokales hashverkettetes Journal fuer Manager-Schreibaktionen mit Plesk-Akteur, Vorher/Nachher-Fingerprints, Backup-IDs und verifizierbarem JSON-Export umgesetzt; automatischer externer Append-only-Sink und Guardian-Helper-/Firewall-Aktionen fehlen |
 | Mittel | Dateiwache fuer groessere Installationen | Watch-Budget je Domain, Abdeckungs-/Heartbeat-Anzeige, persistenter Watch-Neuaufbau und sofort eingereihter Vollscan nach bis zu drei Queue-Ueberlaeufen pro Stunde umgesetzt; danach bleibt der Status eingeschraenkt. fanotify und groessere Abdeckung fehlen |
 | Niedrig | Benachrichtigungen/Webhooks | Ereignisse in vorhandene Betriebswerkzeuge integrieren; Geheimnisse und Zielhosts strikt begrenzen |
-| Niedrig | Admin-Tool-Erkennung ausbauen | Begrenzte Namens-/Markerpruefung fuer Adminer, TinyFileManager, phpMiniAdmin, phpLiteAdmin und phpMyAdmin ist umgesetzt; weitere Werkzeuge, mehr Versionsfixtures und laufende Pflege fehlen |
+| Erledigt | Admin-Tool-Erkennung ausbauen | v0.28.63 ergaenzt phpPgAdmin, SQL Buddy, SQLiteManager und phpLDAPadmin mit versionierten Installationspfaden sowie positiven und negativen Fixtures. Die begrenzte read-only Erkennung loescht oder repariert keine Datei. |
 
 Lokaler signaturgebundener RapidScan-Cache, gestreamte ClamAV-Datenbankscans fuer WordPress/Joomla/Magento und ein lokaler Cron-Datei-Signaturscan sind umgesetzt. Die Datenbank- und Cron-Scans veraendern keine Inhalte. Sichere Datenbank-Backups und Rollback vor einer kuenftigen Bereinigung fehlen. Ein proprietaerer AI-Bolit-Nachbau ist nicht vorgesehen. Cloud-Hash-Reputation benoetigt eine eigene Datenschutz-/Anbieterfreigabe. Eine Firewall-Allowlist benoetigt zuerst Plesk-Regelprioritaetstests, damit Freigaben Deny-Regeln sicher uebersteuern.
 
