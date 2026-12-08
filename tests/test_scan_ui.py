@@ -42,7 +42,8 @@ class ScanUiTests(unittest.TestCase):
     def test_sentinel_styles_inherit_plesk_theme_tokens(self):
         css = (ROOT / 'ui/src/styles.css').read_text()
         self.assertIn('--pul-color-bg-surface-base', css)
-        self.assertIn('--pul-color-bg-sidebar', css)
+        self.assertNotIn('--pul-color-bg-sidebar', css)
+        self.assertIn('--pul-color-bg-primary-subtle', css)
         self.assertIn('--pul-color-text-link', css)
         self.assertIn('border-radius: 2px;', css)
 
@@ -189,6 +190,6 @@ class ScanUiTests(unittest.TestCase):
 
     def test_versions(self):
         version = ET.parse(ROOT / 'meta.xml').getroot().findtext('version')
-        self.assertEqual(version, '0.28.61')
+        self.assertEqual(version, '0.28.62')
         for file in ('plib/controllers/IndexController.php', 'plib/views/scripts/index/index.phtml'):
             self.assertIn(version, (ROOT / file).read_text())

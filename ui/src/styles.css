@@ -719,7 +719,7 @@
   top: 16px;
   min-height: 0;
   padding: 8px;
-  background: var(--pul-color-bg-sidebar, #f5f5f5);
+  background: var(--pul-color-bg-surface-base, #fff);
   border-color: var(--sentinel-border);
 }
 
@@ -737,11 +737,11 @@
 .guardian.sentinel-enabled .sentinel-nav-group > button:hover,
 .guardian.sentinel-enabled .sentinel-nav-group > button.is-open {
   color: var(--pul-color-text, #222);
-  background: var(--pul-color-bg-sidebar-selected, #e8f3fa);
+  background: var(--pul-color-bg-primary-subtle, #eef7fc);
 }
 .guardian.sentinel-enabled .sentinel-nav-group > button.is-active {
   color: var(--pul-color-text, #222);
-  background: var(--pul-color-bg-sidebar-selected, #e8f3fa);
+  background: var(--pul-color-bg-primary-subtle, #eef7fc);
   border-left-color: var(--sentinel-primary);
   box-shadow: none;
 }

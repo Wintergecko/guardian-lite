@@ -1,4 +1,4 @@
-# Guardian Lite v0.28.61 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.62 – Sicherheitsmodell und Grenzen
 
 ## 0.28.61 – Baseline-Quota je Domain
 

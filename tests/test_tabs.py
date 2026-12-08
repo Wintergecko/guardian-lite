@@ -80,11 +80,22 @@ class TabsTests(unittest.TestCase):
 
     def test_version_consistency(self):
         version = ET.parse(ROOT / 'meta.xml').getroot().findtext('version')
-        self.assertEqual(version, '0.28.61')
+        self.assertEqual(version, '0.28.62')
         self.assertIn("GUARDIAN_VERSION = '" + version + "'",
                       (ROOT / 'plib/controllers/IndexController.php').read_text())
+        self.assertIn('"version": "' + version + '"',
+                      (ROOT / 'ui/package.json').read_text())
+        self.assertIn('"version": "' + version + '"',
+                      (ROOT / 'ui/package-lock.json').read_text())
         self.assertIn('<span>v' + version + '</span>',
                       (ROOT / 'plib/views/scripts/index/index.phtml').read_text())
+
+    def test_dashboard_uses_plesk_surfaces_and_available_content_width(self):
+        css = (ROOT / 'htdocs/css/guardian.css').read_text()
+        self.assertIn('.guardian .guardian-pages{container-name:guardian-pages;container-type:inline-size}', css)
+        self.assertIn('@container guardian-pages (max-width:800px)', css)
+        self.assertIn('.guardian .guardian-protection-panel,.guardian .guardian-map-panel,.guardian .guardian-dashboard-trend', css)
+        self.assertIn('.guardian .guardian-pages .guardian-period-switch button[aria-pressed="true"]', css)
 
     def test_optional_crowdsec_panel_is_read_only_and_uses_guardian_firewall_flow(self):
         helper = (ROOT / 'sbin/guardian-helper').read_text()

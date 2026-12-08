@@ -1,3 +1,9 @@
+## 0.28.62 – Plesk-natives Dashboard-Layout
+
+- Passt Dashboard-Karten, Text, Statusfarben und Zeitraum-Schaltflaechen an Plesks Oberflaechenstil an.
+- Stapelt Status- und Geodatenkarten nach der realen Inhaltsbreite, damit sie neben der Plesk-Seitenleiste nicht ineinanderlaufen.
+- Synchronisiert Erweiterungs-, UI-Cache-, Dokumentations- und Release-Version auf 0.28.62.
+
 ## 0.28.61 – Baseline-Speicherquote je Domain
 
 - Begrenzt gespeicherte Good-File-Baselines zusaetzlich auf 128 MiB je Domain; die globale Grenze bleibt 512 MiB.

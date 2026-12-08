@@ -368,10 +368,55 @@
 .guardian .guardian-button-muted{background:var(--pul-color-bg-secondary,#ececec)!important;color:var(--pul-color-text,#222)!important;border-color:#c8c8c8!important}
 .guardian .guardian-danger,.guardian button.guardian-danger{background:var(--pul-color-text-danger,#b42318)!important;border-color:var(--pul-color-text-danger,#b42318)!important;color:#fff!important}
 .guardian .guardian-menu{box-shadow:none;border-radius:2px;border-color:var(--pul-color-border-subtle,#dedede)}
-.guardian .guardian-menu details[open]>summary,.guardian .guardian-menu summary:hover,.guardian .guardian-menu-static a:not(.guardian-brand):hover{color:var(--pul-color-text,#222);background:var(--pul-color-bg-sidebar-selected,#e8f3fa)}
+.guardian .guardian-menu details[open]>summary,.guardian .guardian-menu summary:hover,.guardian .guardian-menu-static a:not(.guardian-brand):hover{color:var(--pul-color-text,#222);background:var(--pul-color-bg-primary-subtle,#eef7fc)}
 .guardian .guardian-menu details[open]>summary{box-shadow:inset 0 -2px var(--pul-color-bg-primary,#0076a8)}
 .guardian .guardian-menu-static ul,.guardian .guardian-submenu{border-color:var(--pul-color-border-subtle,#dedede);border-radius:2px;box-shadow:0 2px 6px rgb(0 0 0 / 14%);background:var(--pul-color-bg-surface,#fff)}
 .guardian .guardian-menu-static a:not(.guardian-brand),.guardian .guardian-submenu a{color:var(--pul-color-text-link,#0076a8)}
 .guardian .guardian-menu-static a:not(.guardian-brand):hover,.guardian .guardian-submenu a:hover,.guardian .guardian-submenu a.is-current{color:var(--pul-color-text-link,#0076a8);background:var(--pul-color-bg-primary-subtle,#eef7fc);transform:none}
 .guardian .guardian-menu .guardian-tab:focus-visible,.guardian .guardian-submenu a:focus-visible{outline:2px solid var(--pul-color-focus-ring,#1689ca);outline-offset:1px}
 .guardian .guardian-action-feedback,.guardian .guardian-debug-control,.guardian .guardian-waf-status{border-radius:2px;box-shadow:none}
+
+/* Keep the dashboard inside Plesk's content width and component language. */
+.guardian .guardian-pages{container-name:guardian-pages;container-type:inline-size}
+.guardian .guardian-protection-panel,.guardian .guardian-map-panel,.guardian .guardian-dashboard-trend{
+ color:var(--pul-color-text,#222);background:var(--pul-color-bg-surface,#fff);border:1px solid var(--pul-color-border-subtle,#dedede);border-radius:2px;box-shadow:none
+}
+.guardian .guardian-protection-panel,.guardian .guardian-map-panel{padding:16px}
+.guardian .guardian-dashboard-trend{padding:16px}
+.guardian .guardian-panel-heading{gap:10px;margin-bottom:12px}
+.guardian .guardian-panel-heading h2{font-size:16px;font-weight:500;line-height:1.35}
+.guardian .guardian-eyebrow{color:var(--pul-color-text-subtle,#666);font-size:11px;font-weight:400;letter-spacing:normal}
+.guardian .guardian-dashboard-period,.guardian .guardian-map-chip{padding:4px 8px;border-color:var(--pul-color-border-subtle,#dedede);border-radius:2px;background:var(--pul-color-bg-surface-base,#f5f5f5);color:var(--pul-color-text,#222);font-size:12px}
+.guardian .guardian-protection-ring:before{background:var(--pul-color-bg-surface,#fff)}
+.guardian .guardian-protection-ring strong,.guardian .guardian-dashboard-metrics strong,.guardian .guardian-country-dot{color:var(--pul-color-text,#222)}
+.guardian .guardian-protection-copy p,.guardian .guardian-protection-ring span,.guardian .guardian-dashboard-metrics span,
+.guardian .guardian-map-countries li,.guardian .guardian-map-countries li strong,.guardian .guardian-map-footnote,
+.guardian .guardian-map-disclaimer,.guardian .guardian-map-disclaimer a,.guardian .guardian-trend-summary>div,
+.guardian .guardian-trend-summary strong,.guardian .guardian-trend-summary p,.guardian .guardian-dashboard-chart-column small{
+ color:var(--pul-color-text-subtle,#626b73)
+}
+.guardian .guardian-protection-services span{padding:4px 7px;border-color:var(--pul-color-border-subtle,#dedede);border-radius:2px;background:var(--pul-color-bg-surface-base,#f5f5f5);color:var(--pul-color-text,#222)}
+.guardian .guardian-country-dot,.guardian .guardian-map-legend i,.guardian .guardian-dashboard-bar{background:var(--pul-color-bg-primary,#0076a8)}
+.guardian .guardian-dashboard-metrics,.guardian .guardian-map-countries li,.guardian .guardian-dashboard-chart{border-color:var(--pul-color-border-subtle,#dedede)}
+.guardian .guardian-dashboard-chart{background:repeating-linear-gradient(to bottom,transparent 0,transparent 34px,var(--pul-color-border-subtle,#dedede) 35px,var(--pul-color-border-subtle,#dedede) 36px)}
+.guardian .guardian-dashboard-link{color:var(--pul-color-text-link,#0076a8)}
+.guardian .guardian-pages .guardian-period-switch button{
+ min-height:28px;padding:4px 10px!important;border:1px solid var(--pul-color-border-subtle,#c8c8c8)!important;border-radius:2px!important;
+ background:var(--pul-color-bg-secondary,#ececec)!important;color:var(--pul-color-text,#222)!important;
+ box-shadow:none!important;font:inherit!important;font-size:12px!important;font-weight:400!important;transform:none!important
+}
+.guardian .guardian-pages .guardian-period-switch button:hover{background:var(--pul-color-bg-secondary,#e5e5e5)!important;color:var(--pul-color-text,#222)!important}
+.guardian .guardian-pages .guardian-period-switch button[aria-pressed="true"]{border-color:var(--pul-color-bg-primary,#0076a8)!important;background:var(--pul-color-bg-primary,#0076a8)!important;color:#fff!important}
+.guardian .guardian-pages .guardian-period-switch button:focus-visible{outline:2px solid var(--pul-color-focus-ring,#1689ca)!important;outline-offset:1px}
+.guardian .guardian-protection-copy{min-width:0;flex:1 1 190px}
+.guardian .guardian-map-layout{grid-template-columns:minmax(0,1.55fr) minmax(0,.65fr)}
+@container guardian-pages (max-width:800px){
+ .guardian .guardian-dashboard-top{grid-template-columns:minmax(0,1fr)}
+ .guardian .guardian-map-layout{grid-template-columns:minmax(0,1.55fr) minmax(135px,.65fr)}
+}
+@container guardian-pages (max-width:520px){
+ .guardian .guardian-panel-heading{align-items:flex-start;flex-wrap:wrap}
+ .guardian .guardian-map-layout{grid-template-columns:minmax(0,1fr)}
+ .guardian .guardian-map-countries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
+ .guardian .guardian-map-disclaimer{font-size:10px}
+}

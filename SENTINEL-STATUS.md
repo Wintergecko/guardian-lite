@@ -1,4 +1,4 @@
-# Sentinel Security: Liefer- und Pruefstatus 0.28.61
+# Sentinel Security: Liefer- und Pruefstatus 0.28.62
 
 Stand: 9. Dezember 2026. Dieses Paket ist ein Entwicklungsstand der vorhandenen
 Plesk-Erweiterung `guardian-lite`. Der gesamte Entwicklungsauftrag mit zwoelf
@@ -9,18 +9,25 @@ auf Ubuntu 24.04 oder Debian mit Plesk wurde in dieser Sitzung nicht nachgewiese
 
 [ARCHITEKTUR.md](ARCHITEKTUR.md) dokumentiert die Komponenten,
 Vertrauensgrenzen und alle zwoelf Module mit konkreten Luecken. Die
-Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.61
+Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.62
 aktualisiert.
 Die Erweiterung nutzt weiterhin denselben Plesk-Controller, dieselbe Extension-ID,
 dieselben Datenverzeichnisse sowie die vorhandenen React-/TypeScript- und
 serverseitigen Ansichten. Dieses Update fuehrt keine Datenmigration durch.
+
+## In 0.28.62 ergaenzt und geprueft
+
+- Verwendet fuer die Modulnavigation Plesks helle Flaechenfarben statt des dunklen globalen Seitenleisten-Tokens; aktive Eintraege erhalten den dezenten Plesk-Akzent.
+- Richtet Dashboard-Karten und Zeitraum-Schaltflaechen an Plesks Oberflaechenstil aus. Die Status- und Geodatenkarten wechseln anhand der realen Inhaltsbreite in eine Spalte.
+- Plesk Obsidian 18.0.82.5 auf Debian 13.8: Upgrade von v0.28.61 auf v0.28.62 erfolgreich; der offene Plesk-Tab zeigt danach lesbare Modulnavigation und sauber gestapelte Dashboard-Karten.
+- Gesamte Python-Test-Suite im isolierten transienten systemd-Service: 242 Tests, ein Test uebersprungen; drei PHP-Smoke-Tests und PHP-Syntaxpruefungen bestanden.
 
 ## In 0.28.61 ergaenzt
 
 - Fuehrt eine zusaetzliche 128-MiB-Baseline-Quote je Domain ein und zeigt Belegung sowie Restquote im Speicherbereich.
 - Gesamte Python-Test-Suite auf Debian 13.8 / Plesk 18.0.82.5 im transienten systemd-Sandboxlauf: 241 Tests, einer uebersprungen; isolierter `/var/lib`-Mount und getrenntes Netzwerk, keine Extension-Installation.
 - PHP-Syntaxpruefungen fuer Controller und beide PHTML-Ansichten sowie `php_management_smoke.php` im selben Sandboxrahmen bestanden.
-- Der Testserver blieb auf Guardian Lite 0.28.55. Die v0.28.61-Erweiterung wurde nicht installiert; ihre Live-Plesk-Ansicht und Upgrade-Wirkung sind daher nicht bestaetigt.
+- Der vorherige Bericht hielt den Testserver noch auf v0.28.55. Eine erneute direkte Abfrage vor dem v0.28.62-Upgrade ergab tatsaechlich v0.28.61; der fruehere Stand war somit ueberholt.
 
 ## In 0.28.60 ergaenzt
 
@@ -356,9 +363,9 @@ Die bestehenden Teilfunktionen bleiben erhalten. Offen bleiben insbesondere:
    `/var/lib/guardian-lite/` sichern. Das Entwicklungs-ZIP nicht als bereits
    produktionsgeprueft behandeln.
 2. Die SHA-256-Datei zusammen mit dem ZIP auf den Testserver uebertragen und dort
-   mit `sha256sum -c guardian-lite-0.28.61.zip.sha256` pruefen.
-3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.61.zip`.
-   Update: `plesk bin extension -g /root/guardian-lite-0.28.61.zip`.
+   mit `sha256sum -c guardian-lite-0.28.62.zip.sha256` pruefen.
+3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.62.zip`.
+   Update: `plesk bin extension -g /root/guardian-lite-0.28.62.zip`.
 4. Als direkt angemeldeter Plesk-Administrator oeffnen, Diagnose ausfuehren und
    vorhandene Routen, Einstellungen, Scans und Wiederherstellungsdaten pruefen.
 5. Firewall-Apply/Confirm/Rollback ausschliesslich auf einem isolierten
