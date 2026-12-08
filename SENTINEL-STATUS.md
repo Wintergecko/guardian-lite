@@ -1,17 +1,69 @@
-# Sentinel Security: Liefer- und Pruefstatus 0.28.55
+# Sentinel Security: Liefer- und Pruefstatus 0.28.60
 
-Stand: 6. November 2026. Dieses Paket ist ein Entwicklungsstand der vorhandenen
+Stand: 8. Dezember 2026. Dieses Paket ist ein Entwicklungsstand der vorhandenen
 Plesk-Erweiterung `guardian-lite`. Der gesamte Entwicklungsauftrag mit zwoelf
 vollstaendigen Modulen ist noch nicht abgeschlossen. Eine Produktionsfreigabe
 auf Ubuntu 24.04 oder Debian mit Plesk wurde in dieser Sitzung nicht nachgewiesen.
 
 ## Bestandsaufnahme und Zuordnung
 
-[ARCHITEKTUR.md](ARCHITEKTUR.md) dokumentiert den vorgefundenen Stand 0.28.46,
-die Komponenten, Vertrauensgrenzen und alle zwoelf Module mit konkreten Luecken.
+[ARCHITEKTUR.md](ARCHITEKTUR.md) dokumentiert die Komponenten,
+Vertrauensgrenzen und alle zwoelf Module mit konkreten Luecken. Die
+Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.60
+aktualisiert.
 Die Erweiterung nutzt weiterhin denselben Plesk-Controller, dieselbe Extension-ID,
 dieselben Datenverzeichnisse sowie die vorhandenen React-/TypeScript- und
 serverseitigen Ansichten. Dieses Update fuehrt keine Datenmigration durch.
+
+## In 0.28.60 ergaenzt
+
+- CMS-spezifische feste Turnstile-Profile fuer WordPress, Joomla und allgemeine Login-Pfade; API-Ausnahmen bleiben sichtbar und werden getestet.
+- Inotify-Ueberlaufzeiten ueberleben Worker-Neustarts. Nach drei Ereignissen pro Stunde bleibt die Dateiwache eingeschraenkt, bis sie manuell aus- und wieder eingeschaltet wird.
+- Gesamte Python-Test-Suite auf Debian 13.8 / Plesk 18.0.82.5 im transienten systemd-Sandboxlauf: 236 Tests bestanden, einer uebersprungen. Das Modul wurde nicht installiert; Systemdateien sind schreibgeschuetzt, `/var/lib` war ein isolierter Test-Mount und das Netzwerk getrennt.
+- PHP-Syntaxpruefungen fuer Controller und beide PHTML-Ansichten sowie `php_management_smoke.php` bestanden. Version 0.28.60 ist auf dem Testserver nicht installiert; Live-Plesk-UI und installierte Upgrade-Wirkung sind nicht bestaetigt.
+
+## In 0.28.59 erweitert
+
+- Fuehrt die inotify-Wiederherstellung nach Queue-Ueberlauf ein; Persistenz des Stundenlimits und das Verhalten bei Worker-Neustarts wurden in der 0.28.60-Gesamtsuite mitgeprueft.
+
+## In 0.28.58 ergaenzt
+
+- Admin-Tool-Kandidatenliste um phpMiniAdmin, phpLiteAdmin und phpMyAdmin erweitert. Pfad-/Dateinamenmarker werden mit Textmarkern kombiniert; die Pruefung bleibt read-only und bounded.
+- Die Erweiterung blieb auf dem Testserver bei 0.28.55; Admin-Tool-Erkennung wurde danach im isolierten Gesamt-Testlauf fuer 0.28.60 abgedeckt.
+
+## In 0.28.57 ergaenzt
+
+- Manager-Schreibaktionen erfassen Akteur, Ergebnis, Backup-IDs und Vorher-/Nachher-Fingerprints in einem root-privaten, hashverketteten JSONL-Journal. Beschädigung oder 10-MiB-Grenze blockiert weitere Manager-Schreibaktionen; ein verifizierter JSON-Export ist verfuegbar.
+- Management-Regressionssuite auf `server.gz590.eu` in einem temporaeren Verzeichnis: 61 Tests bestanden. Keine Installation oder Aenderung der laufenden Plesk-Erweiterung.
+- Die installierte Testserver-Version wurde vor dem Test als 0.28.55 bestaetigt. Der aktuelle 0.28.57-Stand ist dort nicht installiert; Plesk-UI- und End-to-End-Wirkung des neuen Journalpanels sind nicht bestaetigt.
+
+## In 0.28.56 ergaenzt
+
+- Ergaenzt eine manuelle, read-only Joomla-Core-Teilpruefung anhand einer
+  versionierten Akeeba-Panopticon-SHA-256-Liste fuer PHP-, JavaScript- und
+  INI-Dateien. Die Quelle ist ein Drittanbieter und nicht signiert.
+- Die Joomla-Version wird fuer den Hashlistenabruf ueber HTTPS an Akeeba
+  uebermittelt. Fehlende/abweichende Dateien erzeugen einen Incident; Guardian
+  repariert oder veraendert keine Dateien.
+- Diese Funktion war auf dem Plesk-Testserver nicht installiert; die
+  damalige installierte Version war 0.28.55.
+- Der Release-Builder erstellt `guardian-lite-0.28.56.zip` und weist abweichende
+  Versionen zwischen Metadaten, Changelog, UI und Dokumentation zurueck.
+- Die Oberflaeche verwendet Plesk-Farbvariablen, native Abstaende und kompakte
+  Formular-/Panelstile. Ein eigenes Dunkelmodus-Menue wurde entfernt; die
+  Darstellung folgt dem Plesk-Farbmodus. Visuell noch nicht in einer
+  angemeldeten Plesk-Ansicht verifiziert.
+- Isolierte Backend-Tests auf Debian 13.8 / Plesk 18.0.82.5: 227 Python-Tests,
+  226 bestanden, ein Test uebersprungen; alle drei PHP-Smokes und die
+  PHP-/PHTML-Syntaxpruefungen bestanden. Ausgefuehrt in einer transienten
+  systemd-Sandbox mit privatem Netzwerk sowie isoliertem `/var`, `/run` und
+  `/tmp`; keine Extension-Installation, Dienst-Neuladung oder Firewall-Aktion.
+- Nach der anschliessenden Plesk-UI-Angleichung bestanden TypeScript- und
+  Produktionsbuild sowie Release-Builder; die Python-/PHP-Tests wurden nach
+  diesen UI- und Titelanpassungen nicht erneut ausgefuehrt.
+- Der echte Akeeba-Endpunkt lieferte fuer Joomla 5.4.12 eine gueltige
+  SHA-256-Liste mit 8.363 Pfaden. Die neue Pruefung wurde nicht gegen eine
+  installierte Joomla-Testwebsite ausgefuehrt.
 
 ## In 0.28.55 ergaenzt
 
@@ -297,9 +349,9 @@ Die bestehenden Teilfunktionen bleiben erhalten. Offen bleiben insbesondere:
    `/var/lib/guardian-lite/` sichern. Das Entwicklungs-ZIP nicht als bereits
    produktionsgeprueft behandeln.
 2. Die SHA-256-Datei zusammen mit dem ZIP auf den Testserver uebertragen und dort
-   mit `sha256sum -c guardian-lite-0.28.55.zip.sha256` pruefen.
-3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.55.zip`.
-   Update: `plesk bin extension -g /root/guardian-lite-0.28.55.zip`.
+   mit `sha256sum -c guardian-lite-0.28.60.zip.sha256` pruefen.
+3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.60.zip`.
+   Update: `plesk bin extension -g /root/guardian-lite-0.28.60.zip`.
 4. Als direkt angemeldeter Plesk-Administrator oeffnen, Diagnose ausfuehren und
    vorhandene Routen, Einstellungen, Scans und Wiederherstellungsdaten pruefen.
 5. Firewall-Apply/Confirm/Rollback ausschliesslich auf einem isolierten

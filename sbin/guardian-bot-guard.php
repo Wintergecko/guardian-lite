@@ -7,8 +7,18 @@ if (PHP_SAPI === 'cli' || !isset($guardianConfig) || !is_array($guardianConfig))
 (static function (array $config) {
     $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
     if (is_string($path)) { $path = rawurldecode($path); }
-    // Protect only selected expensive PHP entry points; APIs/static content remain unaffected.
-    if (!is_string($path) || !preg_match('~(?:^|/)(?:wp-login\.php|xmlrpc\.php|administrator(?:/|$)|login(?:\.php)?(?:/|$))~i', $path)) {
+    $profile = is_string($config['profile'] ?? null) ? $config['profile'] : 'legacy';
+    $profiles = [
+        'wordpress' => '~(?:^|/)wp-login\.php/?$~i',
+        'joomla' => '~(?:^|/)administrator/index\.php/?$~i',
+        'generic' => '~(?:^|/)login(?:\.php)?/?$~i',
+        // Existing installations keep their previous behavior until reconfigured.
+        'legacy' => '~(?:^|/)(?:wp-login\.php|xmlrpc\.php|administrator(?:/|$)|login(?:\.php)?(?:/|$))~i',
+    ];
+    if (!isset($profiles[$profile])) { $profile = 'legacy'; }
+    if (!is_string($path) ||
+        preg_match('~(?:^|/)(?:api|wp-json)(?:/|$)|^/graphql(?:/|$)~i', $path) ||
+        !preg_match($profiles[$profile], $path)) {
         return;
     }
     $agent = hash('sha256', (string)($_SERVER['HTTP_USER_AGENT'] ?? ''));

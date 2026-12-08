@@ -94,7 +94,7 @@ $renderJobs = static function (array $jobs, $csrf) use ($esc, $jobStatusLabels, 
         $canDelete = !$active && preg_match('/^[a-f0-9]{32}$/D', $jobId) === 1;
         if ($canDelete) { $finishedCount++; }
         $html .= '<tr><td>' . $esc($job['domain'] ?? '–') . '</td>'
-            . '<td>' . (($job['trigger'] ?? '') === 'schedule' ? 'Zeitplan' : 'Manuell') . '</td>'
+            . '<td>' . (($job['trigger'] ?? '') === 'schedule' ? 'Zeitplan' : ((($job['trigger'] ?? '') === 'monitor-overflow') ? 'Watcher-Wiederherstellung' : 'Manuell')) . '</td>'
             . '<td><span class="guardian-state ' . $class . '">' . $esc($label) . '</span>';
         if ($active) {
             $html .= '<div class="guardian-busy is-active" role="progressbar" aria-label="Auftrag laeuft" data-guardian-scan-running>'
@@ -169,6 +169,28 @@ $domainSelect = function () use ($esc) {
       <?php endforeach; ?>
     </tbody></table></div></details>
   <?php endif; ?>
+  </section>
+  <?php $configAudit = is_array($management['config_audit'] ?? null) ? $management['config_audit'] : []; ?>
+  <section class="guardian-card guardian-subsection" id="guardian-config-audit">
+    <h3>Aenderungsprotokoll</h3>
+    <p>Schreibende Verwaltungsaktionen werden mit Plesk-Akteur, Zeit, Ergebnis, SHA-256-Fingerprints der Manager-Konfiguration und zugehoerigen Backup-IDs in einem root-privaten, hashverketteten Journal erfasst. Geheimnisse und Anforderungswerte werden nicht gespeichert.</p>
+    <?php if (empty($configAudit['ok'])): ?>
+      <div class="guardian-alert">Audit-Protokoll kann nicht verifiziert werden: <?= $esc($configAudit['error'] ?? 'Status nicht verfuegbar') ?>. Weitere schreibende Verwaltungsaktionen sind gesperrt.</div>
+    <?php elseif (empty($configAudit['entries'])): ?>
+      <p class="guardian-small">Noch keine protokollierten Aenderungen. Journalgroesse: <?= (int)($configAudit['bytes'] ?? 0) ?> / 10 MiB.</p>
+    <?php else: ?>
+      <p class="guardian-small">Hashkette verifiziert · Journalgroesse: <?= (int)($configAudit['bytes'] ?? 0) ?> / 10 MiB · angezeigt werden bis zu 50 letzte Eintraege.</p>
+      <p><a class="guardian-button guardian-button-muted" href="<?= $esc(pm_Context::getActionUrl('index', 'management-audit-export')) ?>">Hashverkettetes Journal exportieren</a></p>
+      <details><summary>Letzte Aenderungen anzeigen</summary><div class="guardian-scroll"><table><thead><tr><th>Zeit (UTC)</th><th>Akteur</th><th>Aktion / Ziel</th><th>Ergebnis</th><th>Konfigurationshash vorher → nachher</th><th>Backup-ID</th></tr></thead><tbody>
+        <?php foreach (array_reverse($configAudit['entries']) as $entry): ?>
+          <tr><td><?= $esc($entry['at'] ?? '') ?></td><td><?= $esc($entry['actor'] ?? '–') ?></td>
+            <td><?= $esc($entry['action'] ?? '') ?><?= !empty($entry['domain']) ? '<br>' . $esc($entry['domain']) : '' ?><?= !empty($entry['version']) ? '<br>PHP ' . $esc($entry['version']) : '' ?><?= !empty($entry['baseline_id']) ? '<br>Baseline ' . $esc($entry['baseline_id']) : '' ?><?= !empty($entry['job_id']) ? '<br>Job ' . $esc($entry['job_id']) : '' ?><?= isset($entry['finding_index']) && (int)$entry['finding_index'] >= 0 ? '<br>Fund #' . (int)$entry['finding_index'] : '' ?></td>
+            <td><?= ($entry['phase'] ?? '') === 'started' ? 'Begonnen' : (($entry['status'] ?? '') === 'ok' ? 'Erfolgreich' : 'Fehlgeschlagen') ?></td>
+            <td><?php foreach ($entry['before_fingerprints'] ?? [] as $scope => $beforeHash): $afterHash = $entry['after_fingerprints'][$scope] ?? ''; ?><small><?= $esc($scope) ?></small><br><code><?= $esc(substr((string)$beforeHash, 0, 12)) ?></code> → <code><?= $esc(substr((string)$afterHash, 0, 12)) ?></code><br><?php endforeach; ?></td>
+            <td><?php foreach ($entry['backup_ids'] ?? [] as $backupId): ?><code><?= $esc($backupId) ?></code><br><?php endforeach; ?></td></tr>
+        <?php endforeach; ?>
+      </tbody></table></div></details>
+    <?php endif; ?>
   </section>
   <section id="guardian-settings-overview" hidden aria-hidden="true"></section>
   <section class="guardian-card guardian-subsection guardian-settings-area" id="guardian-settings-storage">
@@ -255,6 +277,7 @@ $domainSelect = function () use ($esc) {
     <?php
     $wafLabels = ['on' => 'WAF aktiv', 'off' => 'WAF aus', 'detection-only' => 'Nur Erkennung', 'unbekannt' => 'unbekannt'];
     $botLabels = ['on' => 'aktiv', 'off' => 'aus'];
+    $botProfiles = ['wordpress' => 'WordPress', 'joomla' => 'Joomla', 'generic' => 'Allgemein'];
     foreach ($this->domains as $domain):
         $domainFields = ['domain' => $domain];
         $state = $this->domainStatus[$domain] ?? ['waf' => 'unbekannt', 'bots' => 'off'];
@@ -268,11 +291,18 @@ $domainSelect = function () use ($esc) {
                 $form('waf-engine', $domainFields + ['mode' => 'on'], 'WAF aktiv', 'Plesk-WAF dieser Domain aktivieren?');
                 $form('waf-engine', $domainFields + ['mode' => 'off'], 'WAF aus', 'Plesk-WAF dieser Domain ausschalten?'); ?>
         </div></td>
-        <td><div class="guardian-small">Status: <strong><?= $esc($botState) ?></strong></div>
-        <div class="guardian-inline-actions">
-          <?php $form('bots-set', $domainFields + ['mode' => 'on'], 'Anmeldeschutz an', 'PHP-Anmeldeschutz via .user.ini fuer diese Domain aktivieren? XML-RPC/API-Clients koennen blockiert werden.');
-                $form('bots-set', $domainFields + ['mode' => 'off'], 'Anmeldeschutz aus', 'PHP-Anmeldeschutz fuer diese Domain deaktivieren?'); ?>
-        </div></td></tr>
+        <td><div class="guardian-small">Status: <strong><?= $esc($botState) ?></strong>
+          <?php if ($botState === 'aktiv'): ?> · Profil: <?= $esc($botProfiles[$state['bots_profile'] ?? 'legacy'] ?? 'Altbestand') ?><?php endif; ?></div>
+        <form class="guardian-inline-actions" method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'manage')) ?>">
+          <input type="hidden" name="csrf" value="<?= $esc($this->csrf) ?>"><input type="hidden" name="operation" value="bots-set">
+          <input type="hidden" name="domain" value="<?= $esc($domain) ?>">
+          <select class="guardian-select" name="profile" aria-label="Anmeldeschutz-Profil fuer <?= $esc($domain) ?>">
+            <?php if (($state['bots_profile'] ?? '') === 'legacy'): ?><option value="legacy" selected disabled>Altbestand (bisheriges Profil)</option><?php endif; ?>
+            <?php foreach ($botProfiles as $value => $label): ?><option value="<?= $esc($value) ?>" <?= ($state['bots_profile'] ?? 'wordpress') === $value ? 'selected' : '' ?>><?= $esc($label) ?></option><?php endforeach; ?>
+          </select>
+          <button class="guardian-button" name="mode" value="on" onclick="return confirm('Ausgewaehltes Turnstile-Anmeldeprofil fuer diese Domain aktivieren?');">Profil aktivieren</button>
+          <button class="guardian-button guardian-button-muted" name="mode" value="off" onclick="return confirm('PHP-Anmeldeschutz fuer diese Domain deaktivieren?');">Deaktivieren</button>
+        </form></td></tr>
     <?php endforeach; ?>
     </tbody></table></div>
   <?php endif; ?>
@@ -374,7 +404,7 @@ $domainSelect = function () use ($esc) {
   <section class="guardian-card guardian-subsection" id="guardian-turnstile">
   <h3>PHP-Anmeldeschutz mit Turnstile</h3>
   <p class="guardian-small">Anmeldeschutz pro Domain: siehe Tabelle „Domains · Schutzaktionen“.</p>
-  <p>Schuetzt ausgewaehlte PHP-Anmeldepfade via auto_prepend_file. Statische Dateien und andere Endpunkte werden nicht abgedeckt. Aktivierung kann wegen PHP-INI-Cache bis zu 5 Minuten benoetigen.</p>
+  <p>Vordefinierte Profile schuetzen gezielte PHP-Anmeldepfade via auto_prepend_file: WordPress <code>wp-login.php</code>, Joomla <code>administrator/index.php</code> oder allgemeine <code>login</code>/<code>login.php</code>-Pfade. XML-RPC, erkannte API-Pfade und statische Dateien bleiben ausgenommen. Aktivierung kann wegen PHP-INI-Cache bis zu 5 Minuten benoetigen.</p>
   <?= $renderResult('Challenge-Status', $management['bots'] ?? []) ?>
 
   </section>
@@ -464,6 +494,12 @@ $domainSelect = function () use ($esc) {
   </form>
   <p>Themes werden dateiweise mit einem HTTPS-Archiv der passenden Version aus dem WordPress.org-Verzeichnis verglichen. Eigene/kommerzielle Themes bleiben ungeprueft. Das Archiv ist nicht signiert; Abweichungen sind manuell zu bewerten, Guardian repariert nichts. Symlinks, Sonderdateien und uebergrosse Archive werden abgelehnt.</p>
   <?= $renderResult('Ergebnis der Theme-Pruefung', $management['wordpress_theme_checksum'] ?? []) ?>
+  <h3>Joomla-Core-Teilpruefsummen</h3>
+  <p>Vergleicht versionierte Joomla-Core-PHP-, JavaScript- und INI-Dateien mit einer unabhängigen Akeeba-Panopticon-SHA-256-Liste, abgeleitet aus offiziellen Joomla-Paketen. Der Abruf erfolgt per HTTPS bei einem Drittanbieter und uebermittelt die Joomla-Version. Die Liste ist nicht signiert und deckt nicht alle Core-Dateien ab; das Ergebnis bleibt eine Teilpruefung. Keine Reparatur.</p>
+  <form method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'manage')) ?>">
+    <input type="hidden" name="csrf" value="<?= $esc($this->csrf) ?>"><input type="hidden" name="operation" value="joomla-checksum-audit"><?php $domainSelect(); ?><button type="submit">Joomla-Core pruefen</button>
+  </form>
+  <?= $renderResult('Ergebnis der Joomla-Core-Teilpruefung', $management['joomla_checksum'] ?? []) ?>
   <h3>WordPress-Datenbankindikatoren</h3>
   <p>Prueft WordPress-Beitragstexte, Metadaten und Optionen read-only mit begrenzten SQL-SELECT-Abfragen. WP-CLI laeuft als Website-Benutzer und nutzt die vorhandenen Zugangsdaten aus wp-config.php; Guardian fragt oder speichert keine Datenbankpasswoerter. Ausgegeben werden nur Tabellenname, numerische Zeilen-ID, Spaltenname und feste Regelkennung, niemals Datenbankinhalte. Die Heuristik sucht kombinierte Verschleierungs- und Ausfuehrungsmuster, ist kein Malware-Vollnachweis und ersetzt weder ClamAV noch kommerzielle Datenbank-Scanner. Es werden keine Daten geaendert oder bereinigt.</p>
   <form method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'manage')) ?>">

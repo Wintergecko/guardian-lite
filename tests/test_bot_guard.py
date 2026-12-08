@@ -25,14 +25,19 @@ class BotGuardTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.folder = pathlib.Path(cls.tmp.name)
-        config = {'domain': 'example.com', 'sitekey': 'TEST_SITE_KEY', 'secret': 'TEST_SECRET', 'signing_key': 'x' * 64}
+        profiles = ('legacy', 'wordpress', 'joomla', 'generic')
         template = (ROOT / 'sbin/guardian-bot-guard.php').read_text(encoding='utf-8')
         # Namespaced cURL doubles exercise the real server-validation branch
         # without sending tokens/secrets to an external service.
         template = template.replace('<?php', '<?php namespace GuardianTest;', 1)
-        encoded = base64.b64encode(json.dumps(config).encode()).decode()
-        guard = template.replace('/* GUARDIAN_CONFIG */', "$guardianConfig = json_decode(base64_decode('%s'), true);" % encoded)
-        (cls.folder / 'guard.php').write_text(guard, encoding='utf-8')
+        (cls.folder / 'profiles').mkdir()
+        for profile in profiles:
+            config = {'domain': 'example.com', 'profile': profile, 'sitekey': 'TEST_SITE_KEY',
+                      'secret': 'TEST_SECRET', 'signing_key': 'x' * 64}
+            encoded = base64.b64encode(json.dumps(config).encode()).decode()
+            guard = template.replace('/* GUARDIAN_CONFIG */', "$guardianConfig = json_decode(base64_decode('%s'), true);" % encoded)
+            (cls.folder / 'profiles' / profile).mkdir()
+            (cls.folder / 'profiles' / profile / 'guard.php').write_text(guard, encoding='utf-8')
         doubles = '''<?php namespace GuardianTest;
 function function_exists($name) { return $name === 'curl_init' || \\function_exists($name); }
 foreach (['CURLOPT_POST','CURLOPT_POSTFIELDS','CURLOPT_RETURNTRANSFER','CURLOPT_FOLLOWLOCATION','CURLOPT_CONNECTTIMEOUT','CURLOPT_TIMEOUT','CURLOPT_SSL_VERIFYPEER','CURLOPT_SSL_VERIFYHOST','CURLOPT_PROTOCOLS','CURLPROTO_HTTPS','CURLINFO_HTTP_CODE'] as $i=>$name) {
@@ -50,7 +55,9 @@ function curl_exec($handle) {
 }
 function curl_getinfo($handle, $key) { return 200; }
 function curl_close($handle) {}
-$_SERVER['HTTPS']='on'; require __DIR__.'/guard.php'; echo 'APP_OK';
+$_SERVER['HTTPS']='on'; $profile = explode('.', $_SERVER['HTTP_HOST'] ?? 'legacy.test')[0];
+if (!in_array($profile, ['legacy','wordpress','joomla','generic'], true)) { $profile = 'legacy'; }
+require __DIR__.'/profiles/' . $profile . '/guard.php'; echo 'APP_OK';
 '''
         (cls.folder / 'router.php').write_text(doubles, encoding='utf-8')
         with socket.socket() as sock:
@@ -75,15 +82,16 @@ $_SERVER['HTTPS']='on'; require __DIR__.'/guard.php'; echo 'APP_OK';
         cls.proc.wait(timeout=5)
         cls.tmp.cleanup()
 
-    def request(self, path, cookie='', data=None):
-        return self.response(path, cookie, data)[:2]
+    def request(self, path, cookie='', data=None, profile='legacy'):
+        return self.response(path, cookie, data, profile)[:2]
 
-    def response(self, path, cookie='', data=None):
+    def response(self, path, cookie='', data=None, profile='legacy'):
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *args, **kwargs):
                 return None
         opener = urllib.request.build_opener(NoRedirect())
-        req = urllib.request.Request(self.url + path, headers={'User-Agent': 'GuardianTest', 'Cookie': cookie}, data=data)
+        req = urllib.request.Request(self.url + path, headers={'User-Agent': 'GuardianTest',
+                                    'Cookie': cookie, 'Host': profile + '.test'}, data=data)
         try:
             with opener.open(req, timeout=3) as response:
                 return response.status, response.read().decode(), response.headers
@@ -101,6 +109,15 @@ $_SERVER['HTTPS']='on'; require __DIR__.'/guard.php'; echo 'APP_OK';
             self.assertIn('cf-turnstile', body)
             self.assertNotIn('TEST_SECRET', body)
             self.assertNotIn('APP_OK', body)
+
+    def test_cms_profiles_are_narrow_and_leave_api_paths_alone(self):
+        self.assertEqual(self.request('/wp-login.php', profile='wordpress')[0], 403)
+        self.assertEqual(self.request('/xmlrpc.php', profile='wordpress'), (200, 'APP_OK'))
+        self.assertEqual(self.request('/api/wp-login.php', profile='wordpress'), (200, 'APP_OK'))
+        self.assertEqual(self.request('/administrator/index.php', profile='joomla')[0], 403)
+        self.assertEqual(self.request('/administrator/api/index.php', profile='joomla'), (200, 'APP_OK'))
+        self.assertEqual(self.request('/login', profile='generic')[0], 403)
+        self.assertEqual(self.request('/api/login', profile='generic'), (200, 'APP_OK'))
 
     def test_forged_and_expired_cookies_do_not_bypass(self):
         for cookie in ('1.invalid', '%d.%s' % (int(time.time()) + 3600, 'a' * 64)):

@@ -1,4 +1,35 @@
-# Guardian Lite v0.28.55 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.60 – Sicherheitsmodell und Grenzen
+
+## 0.28.60 – Feste Turnstile-Login-Profile
+
+- Profile koennen nur aus einer festen Allowlist ausgewaehlt werden; es gibt keine frei eingebbaren Regex- oder Codefragmente.
+- Neue Profile begrenzen die Challenge auf WordPress `wp-login.php`, Joomla `administrator/index.php` oder allgemeine `login`-/`login.php`-Pfade. API- und `wp-json`-Pfade sowie `/graphql` werden ausgenommen.
+- Bestehende generierte Guards ohne Profil verwenden aus Kompatibilitaetsgruenden das bisherige Muster. Bei ungueltigem Profil faellt der Guard ebenfalls auf dieses Muster zurueck.
+
+## 0.28.59 – Inotify-Queue-Wiederherstellung
+
+- Ueberlaufzeiten werden im root-privaten Monitorstatus gespeichert, damit Worker-Neustarts das Stundenlimit nicht umgehen.
+- Nach drei Ueberlaeufen pro Stunde pausieren weitere automatische Vollscans und der eingeschraenkte Abdeckungsstatus bleibt sichtbar.
+
+## 0.28.58 – Erweiterte Admin-Tool-Kandidaten
+
+- Die bounded read-only Pruefung erkennt Adminer, TinyFileManager, phpMiniAdmin, phpLiteAdmin und phpMyAdmin nur mit festgelegten Pfad-/Dateinamen und passenden Quelltextmarkern.
+- Sie verfolgt keine Symlinks, veraendert keine Dateien und meldet Kandidaten separat von Malware. Treffer enthalten nur Pfad und SHA-256, keinen Quelltext.
+- Marker sind heuristisch. Fehlende Treffer oder ein nicht erkannter Kandidat sind kein Sicherheitsnachweis; die Suche bleibt durch Datei-, Byte-, Zeit- und Trefferlimits begrenzt.
+
+## 0.28.57 – Hashverkettetes Admin-Audit
+
+- Manager-Schreibaktionen erzeugen Start- und Abschlussereignisse. Das JSONL-Journal liegt root-privat, verwendet SHA-256-Verkettung und wird vor jedem neuen Schreibvorgang vollstaendig validiert.
+- Audit-Fingerprints beziehen sich auf `management/config.json` und – wenn fuer die Aktion bekannt – PHP-INI, Guardian-WAF/CRS-Dateien, Plesk-WAF-Status oder die betroffene Website-Datei. Gehasht werden Dateibytes; Inhalte werden nicht exportiert.
+- Das Journal speichert den Plesk-Login, feste Aktionsnamen, Ergebnisstatus und Backup-IDs, keine API-Schluessel oder Anforderungswerte. Ein unvollstaendiger Start bleibt als solcher sichtbar.
+- Bei beschaedigtem oder vollem (10 MiB) Journal werden weitere Manager-Schreibaktionen abgelehnt. Der Administrator kann das gepruefte Journal als JSON exportieren. Automatischer externer Versand/Append-only-Speicher ist nicht enthalten.
+
+## 0.28.56 – Joomla-Core-Teilpruefsummen
+
+- Die Hashliste kommt per TLS von einem festen Akeeba-Panopticon-Host. Weiterleitungen muessen auf HTTPS und denselben versionsgebundenen Pfad zeigen.
+- Eingehendes GZip/JSON, Dateianzahl, Pfade, SHA-256-Werte und Dateigroessen werden begrenzt und validiert. Lokale Dateien werden ohne Symlink-Verfolgung gelesen.
+- Der Anbieter erhaelt durch die angeforderte URL die installierte Joomla-Version sowie die Server-IP. Die Hashliste ist weder signiert noch direkt vom Joomla-Projekt; Berichte sind deshalb Teilpruefungen.
+- Guardian veraendert, repariert oder loescht keine CMS-Dateien.
 
 ## 0.28.55 – Plesk-Regel-IDs und Duplikate
 

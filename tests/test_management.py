@@ -119,13 +119,65 @@ class ManagementTests(unittest.TestCase):
             m.crs_release_asset(release, '4.30.0', '')
 
     def test_manager_debug_records_operation_label_without_request_values(self):
-        request = {'action': 'crs-activate', 'version': '4.30.0', 'sha256': 'a' * 64}
+        request = {'action': 'global-ignore-add', 'sha256': 'a' * 64, 'actor': 'admin'}
         with mock.patch.object(m, '_dispatch', return_value={'ok': True}), \
              mock.patch.object(m.h, 'firewall_debug_log') as debug:
             self.assertEqual(m.dispatch(request), {'ok': True})
-        self.assertEqual(debug.call_args.kwargs['stage'], 'crs-activate')
-        self.assertNotIn('4.30.0', str(debug.call_args))
+        self.assertEqual(debug.call_args.kwargs['stage'], 'global-ignore-add')
         self.assertNotIn('a' * 64, str(debug.call_args))
+
+    def test_write_actions_create_hash_chained_audit_with_actor_hashes_and_backup_ids(self):
+        backup_id = 'b' * 32
+
+        def mutate(request, lock_held=False):
+            self.assertTrue(lock_held)
+            m.save_config({'waf': {'mode': 'block'}})
+            m.h.write_json(m.root() / 'backups' / (backup_id + '.json'), {'id': backup_id})
+            return {'id': backup_id}
+
+        with mock.patch.object(m, '_dispatch', side_effect=mutate), \
+             mock.patch.object(m.h, 'firewall_debug_log'):
+            self.assertEqual(m.dispatch({'action': 'global-ignore-add', 'actor': 'root_admin',
+                                         'domain': 'example.com'}), {'id': backup_id})
+
+        audit = m.audit_entries()
+        self.assertTrue(audit['ok'])
+        self.assertEqual(len(audit['entries']), 2)
+        started, finished = audit['entries']
+        self.assertEqual(started['phase'], 'started')
+        self.assertEqual(finished['phase'], 'finished')
+        self.assertEqual(finished['status'], 'ok')
+        self.assertEqual(finished['actor'], 'root_admin')
+        self.assertNotEqual(finished['before_config_sha256'], finished['after_config_sha256'])
+        self.assertEqual(finished['backup_ids'], [backup_id])
+        self.assertEqual(finished['previous_hash'], started['entry_hash'])
+
+    def test_corrupt_audit_journal_fails_closed_before_write_action(self):
+        (m.root() / 'config-audit.jsonl').write_text('invalid\n', encoding='ascii')
+        with mock.patch.object(m, '_dispatch') as operation, \
+             mock.patch.object(m.h, 'firewall_debug_log'):
+            with self.assertRaisesRegex(ValueError, 'Audit-Protokoll'):
+                m.dispatch({'action': 'cloud-save', 'actor': 'admin'})
+        operation.assert_not_called()
+
+    def test_audit_journal_never_stores_request_secrets(self):
+        secret = 'abuse-key-super-secret-value'
+        with mock.patch.object(m, '_dispatch', return_value={'ok': True}), \
+             mock.patch.object(m.h, 'firewall_debug_log'):
+            m.dispatch({'action': 'cloud-save', 'actor': 'admin', 'abuseipdb_key': secret})
+        audit_data = (m.root() / 'config-audit.jsonl').read_text(encoding='ascii')
+        self.assertNotIn(secret, audit_data)
+        self.assertNotIn('abuseipdb_key', audit_data)
+
+    def test_audit_export_returns_only_a_verified_hash_chained_journal(self):
+        with mock.patch.object(m, '_dispatch', return_value={'ok': True}), \
+             mock.patch.object(m.h, 'firewall_debug_log'):
+            m.dispatch({'action': 'cloud-save', 'actor': 'admin'})
+        with mock.patch.object(m.h, 'firewall_debug_log'):
+            exported = m.dispatch({'action': 'audit-export'})
+        self.assertTrue(exported['ok'])
+        self.assertEqual(len(exported['entries']), 2)
+        self.assertEqual(exported['entries'][1]['previous_hash'], exported['entries'][0]['entry_hash'])
 
     def test_crs_activation_configuration_failure_restores_previous_file(self):
         version = '4.30.0'
@@ -852,10 +904,11 @@ class ManagementTests(unittest.TestCase):
         self.write_site('.user.ini', b'memory_limit=128M\n')
         m.cloud_save({'turnstile_sitekey': 'SITE_KEY_12345', 'turnstile_secret': 'TURNSTILE_SECRET_12345', 'consent': True})
         with mock.patch.object(m, 'run', return_value='OK'):
-            m.bots_set('example.com', 'on')
+            m.bots_set('example.com', 'on', 'wordpress')
             data = (self.web / '.user.ini').read_bytes()
             self.assertIn(b'auto_prepend_file', data)
             self.assertIn(b'memory_limit=128M', data)
+            self.assertEqual(m.config()['bots']['example.com']['profile'], 'wordpress')
             with self.assertRaises(ValueError):
                 m.cloud_save({'clear': True, 'consent': False})
             m.bots_set('example.com', 'off')
@@ -865,12 +918,17 @@ class ManagementTests(unittest.TestCase):
         self.assertIn('Guardian disabled', guard)
         self.write_site('.user.ini', b'auto_prepend_file=/external.php\n')
         with self.assertRaises(ValueError):
-            m.bots_set('example.com', 'on')
+            m.bots_set('example.com', 'on', 'wordpress')
+
+    def test_bot_profile_accepts_only_fixed_profiles(self):
+        for profile in ('/wp-login.php', '.*', 'legacy', None):
+            with self.subTest(profile=profile), self.assertRaisesRegex(ValueError, '(?i)profil'):
+                m.bots_set('example.com', 'on', profile)
 
     def test_bot_disable_refuses_changed_ini(self):
         m.cloud_save({'turnstile_sitekey': 'SITE_KEY_12345', 'turnstile_secret': 'TURNSTILE_SECRET_12345', 'consent': True})
         with mock.patch.object(m, 'run', return_value='OK'):
-            m.bots_set('example.com', 'on')
+            m.bots_set('example.com', 'on', 'joomla')
         self.write_site('.user.ini', b'USER CONFIG')
         with self.assertRaises(ValueError):
             m.bots_set('example.com', 'off')

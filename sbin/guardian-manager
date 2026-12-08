@@ -6,6 +6,7 @@ import ctypes
 import datetime
 import hmac
 import fcntl
+import gzip
 import hashlib
 import io
 import importlib.util
@@ -30,6 +31,7 @@ import urllib.error
 import urllib.request
 import uuid
 import zipfile
+import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 loader = importlib.machinery.SourceFileLoader('guardian_managed_helper', str(HERE / 'guardian-helper'))
@@ -49,6 +51,14 @@ CRS_EXPANDED_MAX_BYTES = 16 * 1024 * 1024
 CRS_MAX_FILES = 250
 CRS_VERSION = re.compile(r'^4\.\d{1,3}\.\d{1,3}$')
 STORAGE_CACHE_TTL = 15
+AUDIT_LOG_MAX_BYTES = 10 * 1024 * 1024
+AUDIT_ACTIONS = frozenset({
+    'php-backup', 'php-restore', 'runtime-set', 'runtime-install', 'waf-set', 'waf-engine',
+    'waf-restore', 'crs-activate', 'crs-rollback', 'cloud-save', 'ignore-add', 'ignore-remove',
+    'global-ignore-add', 'global-ignore-remove', 'baseline-create', 'baseline-delete',
+    'backup-delete', 'retention-prune', 'repair-set', 'repair', 'repair-rollback', 'bots-set',
+    'job-delete', 'jobs-delete-finished',
+})
 WP_DB_SCAN_MAX_FINDINGS = 100
 WP_DB_SCAN_MAX_OUTPUT = 2 * 1024 * 1024
 WP_DB_SCAN_TIMEOUT = 300
@@ -84,6 +94,12 @@ WP_THEME_MAX_TOTAL_EXPANDED = 512 * 1024 * 1024
 WP_THEME_MAX_FILES = 10000
 WP_THEME_MAX_PATH = 512
 WP_THEME_MAX_FINDINGS = 5
+JOOMLA_VERSION = re.compile(r'^\d{1,2}\.\d{1,2}\.\d{1,3}$')
+JOOMLA_CHECKSUM_MAX_COMPRESSED = 2 * 1024 * 1024
+JOOMLA_CHECKSUM_MAX_EXPANDED = 16 * 1024 * 1024
+JOOMLA_CHECKSUM_MAX_FILES = 30000
+JOOMLA_CHECKSUM_MAX_FILE_BYTES = 64 * 1024 * 1024
+JOOMLA_CHECKSUM_MAX_FINDINGS = 100
 BEGIN = '; BEGIN GUARDIAN MANAGED\n'
 END = '; END GUARDIAN MANAGED\n'
 CRON_FILES = (pathlib.Path('/etc/crontab'),)
@@ -164,6 +180,205 @@ def checked(path, limit=2_000_000):
         return data, st
     finally:
         os.close(fd)
+
+
+def audit_canonical(record):
+    return json.dumps(record, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+
+
+def audit_read_fd(fd):
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_nlink != 1 or st.st_mode & 0o077:
+        raise ValueError('Unsicheres Audit-Protokoll.')
+    if st.st_size > AUDIT_LOG_MAX_BYTES:
+        raise ValueError('Audit-Protokoll ueberschreitet die Speichergrenze.')
+    os.lseek(fd, 0, os.SEEK_SET)
+    with os.fdopen(os.dup(fd), 'rb') as stream:
+        raw = stream.read(AUDIT_LOG_MAX_BYTES + 1)
+    if len(raw) > AUDIT_LOG_MAX_BYTES or (raw and not raw.endswith(b'\n')):
+        raise ValueError('Audit-Protokoll ist unvollstaendig oder zu gross.')
+    records = []
+    previous = '0' * 64
+    for line in raw.splitlines():
+        if len(line) > 8192:
+            raise ValueError('Audit-Eintrag ist zu gross.')
+        try:
+            item = json.loads(line)
+        except (ValueError, UnicodeDecodeError):
+            raise ValueError('Audit-Protokoll ist ungueltig.')
+        if not isinstance(item, dict) or item.get('schema') != 1 or item.get('previous_hash') != previous:
+            raise ValueError('Hashkette des Audit-Protokolls ist ungueltig.')
+        entry_hash = item.pop('entry_hash', None)
+        calculated = digest(audit_canonical(item))
+        item['entry_hash'] = entry_hash
+        if not isinstance(entry_hash, str) or not hmac.compare_digest(entry_hash, calculated):
+            raise ValueError('Hashkette des Audit-Protokolls ist ungueltig.')
+        previous = entry_hash
+        records.append(item)
+    return records
+
+
+def audit_entries(limit=50):
+    path = root() / 'config-audit.jsonl'
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return {'ok': True, 'entries': [], 'bytes': 0}
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        records = audit_read_fd(fd)
+        return {'ok': True, 'entries': records[-limit:], 'bytes': os.fstat(fd).st_size}
+    except (OSError, ValueError) as exc:
+        return {'ok': False, 'entries': [], 'bytes': 0, 'error': str(exc)[:160]}
+    finally:
+        os.close(fd)
+
+
+def audit_append(record, reserve_bytes=0):
+    path = root() / 'config-audit.jsonl'
+    fd = os.open(str(path), os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        records = audit_read_fd(fd)
+        st = os.fstat(fd)
+        if st.st_size >= AUDIT_LOG_MAX_BYTES:
+            raise ValueError('Audit-Protokoll ist voll. Vor weiteren Aenderungen muss es gesichert und archiviert werden.')
+        entry = dict(record)
+        entry['schema'] = 1
+        entry['previous_hash'] = records[-1]['entry_hash'] if records else '0' * 64
+        entry['entry_hash'] = digest(audit_canonical(entry))
+        line = audit_canonical(entry) + b'\n'
+        if st.st_size + len(line) + reserve_bytes > AUDIT_LOG_MAX_BYTES:
+            raise ValueError('Audit-Protokoll ist voll. Vor weiteren Aenderungen muss es gesichert und archiviert werden.')
+        offset = 0
+        while offset < len(line):
+            offset += os.write(fd, line[offset:])
+        os.fsync(fd)
+        return entry
+    finally:
+        os.close(fd)
+
+
+def audit_file_fingerprint(path):
+    try:
+        data, _ = checked(path)
+    except FileNotFoundError:
+        data = b''
+    return digest(data)
+
+
+def audit_site_file_fingerprint(path, allowed_uids, limit=65536):
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return digest(b'')
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid not in allowed_uids or
+                st.st_size > limit):
+            raise ValueError('Unsichere oder zu grosse Website-Konfiguration fuer Audit-Fingerprint.')
+        with os.fdopen(os.dup(fd), 'rb') as stream:
+            data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError('Website-Konfiguration ist zu gross.')
+        return digest(data)
+    finally:
+        os.close(fd)
+
+
+def audit_state(request=None):
+    path = root() / 'config.json'
+    fingerprints = {'management/config.json': audit_file_fingerprint(path)}
+    if isinstance(request, dict):
+        action = request.get('action')
+        version = request.get('version', '')
+        if action in ('php-backup', 'php-restore', 'runtime-set', 'runtime-install') and isinstance(version, str) and VERSION.fullmatch(version):
+            php_ini = handler(version) / 'etc/php.ini'
+            fingerprints['plesk-php/' + version + '/etc/php.ini'] = audit_file_fingerprint(php_ini)
+        if action in ('waf-set', 'waf-restore', 'crs-activate', 'crs-rollback'):
+            waf_path = waf_file()
+            fingerprints[str(waf_path)] = audit_file_fingerprint(waf_path)
+            if action in ('crs-activate', 'crs-rollback'):
+                crs_path = crs_config_file()
+                fingerprints[str(crs_path)] = audit_file_fingerprint(crs_path)
+        if action == 'waf-engine' and isinstance(request.get('domain'), str) and h.valid_domain(request['domain']):
+            output = plesk(['subscription', '--show-web-app-firewall', request['domain']])
+            fingerprints['plesk/waf-engine/' + request['domain']] = digest(output.encode('utf-8'))
+        if action == 'bots-set' and isinstance(request.get('domain'), str) and h.valid_domain(request['domain']):
+            domain = request['domain']
+            docroot, uid, _ = h.site_docroot(domain)
+            home_path = pathlib.Path(h.plesk_hosting_path(domain)[1]).resolve(strict=True)
+            if os.path.commonpath((str(home_path), str(docroot))) != str(home_path):
+                raise ValueError('Webspace geaendert; Audit-Fingerprint abgebrochen.')
+            fingerprints[str(docroot / '.user.ini')] = audit_site_file_fingerprint(docroot / '.user.ini', {0, uid})
+            folder = home_path / ('.guardian-' + hashlib.sha256(domain.encode('ascii')).hexdigest()[:16])
+            fingerprints[str(folder / 'guard.php')] = audit_site_file_fingerprint(folder / 'guard.php', {0}, 1024 * 1024)
+        if action == 'baseline-delete':
+            token = request.get('baseline_id', '')
+            if isinstance(token, str) and re.fullmatch(r'[a-f0-9]{32}', token):
+                manifest = root() / 'baselines' / token / 'manifest.json'
+                fingerprints['baselines/' + token + '/manifest.json'] = audit_file_fingerprint(manifest)
+        if action in ('repair', 'repair-rollback'):
+            jobid = request.get('jobid', '')
+            index = request.get('index', -1)
+            report = h.load_job(jobid) if isinstance(jobid, str) and h.JOB_ID.fullmatch(jobid) else None
+            findings = report.get('findings', []) if isinstance(report, dict) else []
+            if type(index) is int and 0 <= index < len(findings) and isinstance(report.get('domain'), str):
+                domain = report['domain']
+                relative = findings[index].get('path', '') if isinstance(findings[index], dict) else ''
+                if h.valid_domain(domain) and isinstance(relative, str) and relative:
+                    docroot, _, _ = h.site_docroot(domain)
+                    try:
+                        current, dfd, name = h.file_metadata(docroot, relative)
+                        try:
+                            fingerprints['website/' + domain + '/' + relative] = current.get('sha256', '')
+                        finally:
+                            os.close(dfd)
+                    except FileNotFoundError:
+                        fingerprints['website/' + domain + '/' + relative] = digest(b'')
+    backups = []
+    for item in (root() / 'backups').glob('*.json'):
+        if re.fullmatch(r'[a-f0-9]{32}', item.stem):
+            backups.append(item.stem)
+    return {'config_sha256': fingerprints['management/config.json'],
+            'fingerprints': fingerprints, 'backup_ids': sorted(backups)}
+
+
+def audit_identity(request):
+    actor = request.get('actor', '')
+    if not isinstance(actor, str):
+        actor = ''
+    actor = re.sub(r'[^A-Za-z0-9_.@-]', '_', actor[:80]).strip('._-') or 'unbekannt'
+    domain = request.get('domain', '')
+    if not isinstance(domain, str) or not h.valid_domain(domain):
+        domain = ''
+    version = request.get('version', '')
+    if not isinstance(version, str) or not re.fullmatch(r'8\.[0-5]', version):
+        version = ''
+    baseline_id = request.get('baseline_id', '')
+    if not isinstance(baseline_id, str) or not re.fullmatch(r'[a-f0-9]{32}', baseline_id):
+        baseline_id = ''
+    job_id = request.get('jobid', '')
+    if not isinstance(job_id, str) or not h.JOB_ID.fullmatch(job_id):
+        job_id = ''
+    index = request.get('index', -1)
+    finding_index = index if type(index) is int and 0 <= index < h.MAX_FINDINGS else -1
+    return {'actor': actor, 'domain': domain, 'version': version,
+            'baseline_id': baseline_id, 'job_id': job_id, 'finding_index': finding_index}
+
+
+def audit_backup_ids(request, result, before, after):
+    ids = set(after['backup_ids']) ^ set(before['backup_ids'])
+    if isinstance(result, dict):
+        for key in ('id', 'backup', 'backup_id'):
+            value = result.get(key)
+            if isinstance(value, str) and re.fullmatch(r'[a-f0-9]{32}', value):
+                ids.add(value)
+    if request.get('action') in ('php-restore', 'waf-restore', 'backup-delete'):
+        value = request.get('backup')
+        if isinstance(value, str) and re.fullmatch(r'[a-f0-9]{32}', value):
+            ids.add(value)
+    return sorted(ids)
 
 
 def atomic(path, data, mode=0o600, uid=0, gid=0):
@@ -1725,13 +1940,16 @@ def domain_status(domains):
         except (OSError, ValueError, subprocess.SubprocessError):
             waf = 'unbekannt'
         record = bots.get(domain, {}) if isinstance(bots.get(domain, {}), dict) else {}
-        result[domain] = {'waf': waf, 'bots': 'on' if record.get('enabled') is True else 'off'}
+        result[domain] = {'waf': waf, 'bots': 'on' if record.get('enabled') is True else 'off',
+                          'bots_profile': record.get('profile', 'legacy') if record.get('enabled') is True else 'generic'}
     return {'domains': result}
 
 
-def bots_set(domain, mode):
+def bots_set(domain, mode, profile='generic'):
     if mode not in ('on', 'off'):
         raise ValueError('Ungueltiger Bot-Modus.')
+    if mode == 'on' and profile not in ('wordpress', 'joomla', 'generic'):
+        raise ValueError('Ungueltiges Anmeldeprofil.')
     docroot, uid, gid = h.site_docroot(domain)
     settings = config()
     # Store guard outside document root but inside subscription. Website UID can read it.
@@ -1769,7 +1987,7 @@ def bots_set(domain, mode):
             else:
                 folder.mkdir(mode=0o750)
                 os.chown(folder, 0, gid)
-            data = {'domain': domain, 'sitekey': settings['turnstile_sitekey'],
+            data = {'domain': domain, 'profile': profile, 'sitekey': settings['turnstile_sitekey'],
                     'secret': settings['turnstile_secret'], 'signing_key': os.urandom(32).hex()}
             template = (HERE / 'guardian-bot-guard.php').read_text(encoding='utf-8')
             encoded = base64.b64encode(json.dumps(data).encode()).decode('ascii')
@@ -1781,7 +1999,7 @@ def bots_set(domain, mode):
             write_guard(folder, template.encode('utf-8'), gid)
             block = '\n' + BEGIN + 'auto_prepend_file="%s"\n' % (folder / 'guard.php') + END
             updated = current + block.encode('utf-8')
-            record = {'enabled': True, 'before': base64.b64encode(current).decode('ascii'),
+            record = {'enabled': True, 'profile': profile, 'before': base64.b64encode(current).decode('ascii'),
                       'installed_sha256': digest(updated), 'guard': str(folder / 'guard.php')}
         else:
             if not record.get('enabled'):
@@ -1823,7 +2041,7 @@ def bots_set(domain, mode):
     save_config(settings)
     # Keep guard when disabling: PHP user_ini cache can still refer to it for 300 seconds.
     h.incident_log('operator', 'warning', domain, 'Turnstile PHP-Anmeldeschutz ' + mode)
-    return {'message': 'Bot-Schutz konfiguriert. PHP .user.ini-Cache kann bis zu 5 Minuten benoetigen; HTTPS-Anmeldung testen.'}
+    return {'message': 'Bot-Schutz (%s-Profil) konfiguriert. PHP .user.ini-Cache kann bis zu 5 Minuten benoetigen; HTTPS-Anmeldung testen.' % (profile if mode == 'on' else 'deaktiviert')}
 
 
 def cron_audit():
@@ -3070,6 +3288,136 @@ def wordpress_theme_checksum_audit(domain):
     return report
 
 
+def joomla_checksum_fetch(version):
+    if not JOOMLA_VERSION.fullmatch(version):
+        raise ValueError('Ungueltige Joomla-Version fuer die Pruefsummenabfrage.')
+    url = 'https://getpanopticon.com/checksums/joomla/%s/sha256.json.gz' % version
+    request = urllib.request.Request(url, headers={'User-Agent': 'Guardian-Lite/0.28.60 joomla-integrity',
+                                                   'Accept': 'application/gzip'})
+
+    class SameHostRedirects(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            parts = urllib.parse.urlsplit(newurl)
+            if (parts.scheme != 'https' or parts.hostname != 'getpanopticon.com' or
+                    parts.username or parts.password or parts.port not in (None, 443) or
+                    parts.query or parts.fragment or
+                    parts.path != '/checksums/joomla/%s/sha256.json.gz' % version):
+                raise urllib.error.HTTPError(newurl, code, 'Nicht erlaubtes Pruefsummen-Weiterleitungsziel', headers, fp)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    parts = urllib.parse.urlsplit(url)
+    if (parts.scheme != 'https' or parts.hostname != 'getpanopticon.com' or
+            parts.username or parts.password or parts.port not in (None, 443) or
+            parts.query or parts.fragment):
+        raise ValueError('Ungueltige Joomla-Pruefsummenquelle.')
+    opener = urllib.request.build_opener(SameHostRedirects())
+    with opener.open(request, timeout=20) as response:
+        compressed = response.read(JOOMLA_CHECKSUM_MAX_COMPRESSED + 1)
+    if len(compressed) > JOOMLA_CHECKSUM_MAX_COMPRESSED:
+        raise ValueError('Joomla-Pruefsummenliste ueberschreitet das Downloadlimit.')
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(compressed), mode='rb') as stream:
+            raw = stream.read(JOOMLA_CHECKSUM_MAX_EXPANDED + 1)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ValueError('Joomla-Pruefsummenliste ist kein gueltiges GZip-JSON: %s' % str(exc)[:100])
+    if len(raw) > JOOMLA_CHECKSUM_MAX_EXPANDED:
+        raise ValueError('Joomla-Pruefsummenliste ueberschreitet das entpackte Limit.')
+    try:
+        checksums = json.loads(raw.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError('Joomla-Pruefsummenliste enthaelt kein gueltiges JSON.')
+    if (not isinstance(checksums, dict) or not checksums or len(checksums) > JOOMLA_CHECKSUM_MAX_FILES or
+            any(not h.safe_relative(path) or not isinstance(value, str) or
+                not re.fullmatch(r'[a-fA-F0-9]{64}', value) for path, value in checksums.items())):
+        raise ValueError('Joomla-Pruefsummenliste hat ein ungueltiges Format.')
+    return {path: value.lower() for path, value in checksums.items()}
+
+
+def joomla_checksum_store(report):
+    path = root() / 'joomla-checksum.json'
+    state = h.read_json(path, {'reports': {}})
+    reports = state.get('reports', {}) if isinstance(state, dict) else {}
+    if not isinstance(reports, dict):
+        reports = {}
+    reports[report['domain']] = report
+    if len(reports) > 50:
+        keep = sorted(reports, key=lambda key: reports[key].get('checked_at', ''), reverse=True)[:50]
+        reports = {key: reports[key] for key in keep}
+    h.write_json(path, {'reports': reports})
+
+
+def joomla_checksum_audit(domain):
+    if os.geteuid() != 0 or not h.valid_domain(domain):
+        raise ValueError('Gueltige Domain und Root-Verwaltung erforderlich.')
+    docroot, _, _ = h.site_docroot(domain)
+    manifest_path = 'administrator/manifests/files/joomla.xml'
+    manifest_meta, manifest_dirfd, manifest_leaf = h.file_metadata(docroot, manifest_path, 1024 * 1024)
+    try:
+        fd = os.open(manifest_leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=manifest_dirfd)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_ino != manifest_meta['ino'] or
+                    info.st_dev != manifest_meta['dev'] or info.st_size > 1024 * 1024 or
+                    info.st_nlink != 1 or info.st_mtime_ns != manifest_meta['mtime_ns']):
+                raise ValueError('Joomla-Manifest wurde waehrend der Pruefung ausgetauscht.')
+            content = bytearray()
+            while len(content) <= 1024 * 1024:
+                chunk = os.read(fd, min(65536, 1024 * 1024 + 1 - len(content)))
+                if not chunk:
+                    break
+                content.extend(chunk)
+            after = os.fstat(fd)
+            if (after.st_ino, after.st_dev, after.st_size, after.st_mtime_ns) != \
+                    (info.st_ino, info.st_dev, info.st_size, info.st_mtime_ns):
+                raise ValueError('Joomla-Manifest wurde waehrend des Lesens veraendert.')
+        finally:
+            os.close(fd)
+    finally:
+        os.close(manifest_dirfd)
+    if len(content) > 1024 * 1024:
+        raise ValueError('Joomla-Manifest ueberschreitet das Groessenlimit.')
+    match = re.search(rb'<version>\s*([0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,3})\s*</version>', bytes(content), re.I)
+    version = match.group(1).decode('ascii') if match else ''
+    if not JOOMLA_VERSION.fullmatch(version):
+        raise ValueError('Joomla-Version fehlt im Core-Manifest oder wird nicht unterstuetzt.')
+
+    checksums = joomla_checksum_fetch(version)
+    findings = []
+    finding_count = 0
+    checked = 0
+    incomplete = False
+    deadline = time.monotonic() + 180
+    for relative, expected in checksums.items():
+        if time.monotonic() >= deadline:
+            incomplete = True
+            break
+        try:
+            metadata, dirfd, _ = h.file_metadata(docroot, relative, JOOMLA_CHECKSUM_MAX_FILE_BYTES)
+            os.close(dirfd)
+            checked += 1
+            if metadata['sha256'] != expected:
+                finding_count += 1
+                if len(findings) < JOOMLA_CHECKSUM_MAX_FINDINGS:
+                    findings.append({'path': relative, 'rule': 'joomla-core-checksum-mismatch'})
+        except FileNotFoundError:
+            finding_count += 1
+            if len(findings) < JOOMLA_CHECKSUM_MAX_FINDINGS:
+                findings.append({'path': relative, 'rule': 'joomla-core-file-missing'})
+        except (OSError, ValueError):
+            incomplete = True
+    status = 'mismatch' if finding_count else ('incomplete' if incomplete else 'partial')
+    report = {'domain': domain, 'cms': 'joomla', 'version': version, 'checked_at': h.utc_now(),
+              'status': status, 'checked_files': checked, 'indexed_files': len(checksums),
+              'finding_count': finding_count, 'findings': findings, 'incomplete': incomplete,
+              'note': 'Teilpruefung von PHP-, JavaScript- und INI-Core-Dateien gegen Akeeba-Panopticon-SHA-256-Listen, abgeleitet aus offiziellen Joomla-Paketen. Drittanbieterquelle, nicht signiert; keine Reparatur und kein vollstaendiger Dateivergleich.'}
+    joomla_checksum_store(report)
+    if status == 'mismatch':
+        h.incident_log('cms_checksum_mismatch', 'warning', domain,
+                       '%d Joomla-Core-Dateien weichen von der Teilpruefsummenliste ab.' % finding_count,
+                       findings[0]['path'] if findings else '')
+    return report
+
+
 def diagnostics(domain='', http_probe=False):
     result = {'generated_at': h.utc_now(), 'checks': [], 'domain': domain,
               'note': 'Keine API-Schluessel, Dateiinhalte oder vollstaendigen Serverkonfigurationen enthalten.'}
@@ -3173,6 +3521,11 @@ def public_status():
                               if isinstance(theme_checksum_state, dict) else {})
     if not isinstance(theme_checksum_reports, dict):
         theme_checksum_reports = {}
+    joomla_checksum_state = h.read_json(root() / 'joomla-checksum.json', {'reports': {}})
+    joomla_checksum_reports = (joomla_checksum_state.get('reports', {})
+                               if isinstance(joomla_checksum_state, dict) else {})
+    if not isinstance(joomla_checksum_reports, dict):
+        joomla_checksum_reports = {}
     return {'ok': True, 'handlers': handlers, 'backups': backups, 'waf': settings.get('waf', {}),
             'crs': crs_status(settings),
             'waf_sha256': waf_sha, 'cloud': {'consent': bool(settings.get('cloud_consent')),
@@ -3185,19 +3538,30 @@ def public_status():
             'global_ignore_hashes': sorted(value for value in settings.get('global_ignore_hashes', [])
                                            if isinstance(value, str) and HEX.fullmatch(value))
                                     if isinstance(settings.get('global_ignore_hashes', []), list) else [],
-            'bots': {d: {'enabled': v.get('enabled', False)} for d, v in settings.get('bots', {}).items()},
+            'bots': {d: {'enabled': v.get('enabled', False),
+                         'profile': v.get('profile', 'legacy') if v.get('enabled') else 'generic'}
+                     for d, v in settings.get('bots', {}).items()},
             'storage': storage, 'baseline_inventory': baseline_items,
             'diagnostics': h.read_json(root() / 'diagnostics.json', {}),
             'cron_audit': h.read_json(root() / 'cron-audit.json', {}),
             'wordpress_checksum': h.read_json(root() / 'wordpress-checksum.json', {}),
             'wordpress_plugin_checksum': h.read_json(root() / 'wordpress-plugin-checksum.json', {}),
             'wordpress_theme_checksum': theme_checksum_reports,
+            'joomla_checksum': joomla_checksum_reports,
             'wordpress_db_scans': db_scan_reports,
             'wordpress_db_clamav_scans': db_clamav_reports,
             'cms_db_clamav_scans': db_clamav_reports,
+            'config_audit': audit_entries(50),
             'jobs': [h.read_json(p, {}) for p in sorted((root() / 'jobs').glob('*.json'),
                      key=lambda x: x.stat().st_mtime, reverse=True)[:10]],
             'reputation': list(h.read_json(root() / 'reputation.json', {}).values())[-20:]}
+
+
+def audit_export():
+    result = audit_entries(100000)
+    if not result.get('ok'):
+        raise ValueError('Audit-Protokoll kann nicht sicher exportiert werden: ' + result.get('error', 'unbekannter Fehler'))
+    return result
 
 
 def uninstall_cleanup():
@@ -3319,11 +3683,13 @@ def run_job(token):
                              duration_ms=int((time.monotonic() - started) * 1000))
 
 
-def _dispatch(request):
+def _dispatch(request, lock_held=False):
     if not isinstance(request, dict):
         raise ValueError('JSON-Objekt erforderlich.')
     action = request.get('action')
-    with locked():
+    with (contextlib.nullcontext() if lock_held else locked()):
+        if action == 'audit-export':
+            return audit_export()
         if action == 'php-backup':
             return php_backup(request.get('version', ''))
         if action == 'php-restore':
@@ -3387,7 +3753,7 @@ def _dispatch(request):
         if action == 'repair-rollback':
             return repair_rollback(request.get('jobid', ''), int(request.get('index', -1)))
         if action == 'bots-set':
-            return bots_set(request.get('domain', ''), request.get('mode', ''))
+            return bots_set(request.get('domain', ''), request.get('mode', ''), request.get('profile', 'generic'))
         if action == 'diagnostics':
             return diagnostics(request.get('domain', ''), request.get('http_probe') is True)
         if action == 'cron-audit':
@@ -3398,6 +3764,8 @@ def _dispatch(request):
             return wordpress_plugin_checksum_audit(request.get('domain', ''))
         if action == 'wp-theme-checksum-audit':
             return wordpress_theme_checksum_audit(request.get('domain', ''))
+        if action == 'joomla-checksum-audit':
+            return joomla_checksum_audit(request.get('domain', ''))
         if action == 'wp-db-scan':
             return wordpress_database_audit(request.get('domain', ''))
         if action == 'wp-db-clamav-scan':
@@ -3411,6 +3779,41 @@ def _dispatch(request):
 def dispatch(request):
     action = request.get('action', 'unknown') if isinstance(request, dict) else 'invalid-request'
     started = time.monotonic()
+    if action in AUDIT_ACTIONS:
+        with locked():
+            before = audit_state(request)
+            event_id = uuid.uuid4().hex
+            identity = audit_identity(request)
+            audit_append({'event_id': event_id, 'phase': 'started', 'at': h.utc_now(),
+                          'action': action, **identity, 'before_config_sha256': before['config_sha256'],
+                          'before_fingerprints': before['fingerprints'], 'backup_ids': []},
+                         reserve_bytes=8192)
+            try:
+                result = _dispatch(request, lock_held=True)
+            except Exception:
+                try:
+                    after = audit_state(request)
+                    audit_append({'event_id': event_id, 'phase': 'finished', 'at': h.utc_now(),
+                                  'action': action, **identity, 'status': 'error',
+                                  'before_config_sha256': before['config_sha256'],
+                                  'after_config_sha256': after['config_sha256'],
+                                  'before_fingerprints': before['fingerprints'],
+                                  'after_fingerprints': after['fingerprints'],
+                                  'backup_ids': sorted(set(after['backup_ids']) - set(before['backup_ids']))})
+                except (OSError, ValueError):
+                    pass
+                raise
+            after = audit_state(request)
+            audit_append({'event_id': event_id, 'phase': 'finished', 'at': h.utc_now(),
+                          'action': action, **identity, 'status': 'ok',
+                          'before_config_sha256': before['config_sha256'],
+                          'after_config_sha256': after['config_sha256'],
+                          'before_fingerprints': before['fingerprints'],
+                          'after_fingerprints': after['fingerprints'],
+                          'backup_ids': audit_backup_ids(request, result, before, after)})
+            h.firewall_debug_log('module-action', stage=str(action), returncode=0,
+                                 duration_ms=int((time.monotonic() - started) * 1000))
+            return result
     try:
         result = _dispatch(request)
     except Exception:

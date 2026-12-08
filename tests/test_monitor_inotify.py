@@ -14,6 +14,47 @@ helper = importlib.machinery.SourceFileLoader('guardian_monitor_integration', st
 
 @unittest.skipUnless(os.name == 'posix' and os.geteuid() == 0, 'Linux root CI runner required')
 class InotifyIntegrationTests(unittest.TestCase):
+    def test_monitor_overflow_queues_a_full_domain_scan(self):
+        jobid = 'a' * 32
+        with mock.patch.object(helper, 'enqueue_scan', return_value={'ok': True, 'id': jobid, 'status': 'queued'}) as enqueue, \
+             mock.patch.object(helper, 'dispatch_next_scan', return_value={'started': False}) as dispatch:
+            result = helper.monitor_overflow_scan('example.com')
+        self.assertEqual(result, {'id': jobid, 'error': ''})
+        enqueue.assert_called_once_with('example.com', 'monitor-overflow')
+        dispatch.assert_called_once_with()
+
+    def test_monitor_overflow_budget_survives_restart_window(self):
+        history, allowed = helper.monitor_overflow_window([100, 200], now=300)
+        self.assertEqual(history, [100.0, 200.0])
+        self.assertTrue(allowed)
+        history, allowed = helper.monitor_overflow_window(history, now=301, record=True)
+        self.assertTrue(allowed)
+        self.assertEqual(history, [100.0, 200.0, 301.0])
+        history, allowed = helper.monitor_overflow_window(history, now=302, record=True)
+        self.assertFalse(allowed)
+        self.assertEqual(history[-1], 302.0)
+        history, allowed = helper.monitor_overflow_window(history, now=4000, record=True)
+        self.assertTrue(allowed)
+        self.assertEqual(history, [4000.0])
+
+    def test_monitor_status_exposes_recent_heartbeat_and_recovery_state(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = pathlib.Path(temp) / 'state.json'
+            state_path.write_text(helper.json.dumps({
+                'pid': os.getpid(), 'state': 'recovering', 'heartbeat': time.time(),
+                'watch_count': 17, 'coverage_complete': False, 'overflows': 1,
+                'recovery_scan_id': 'b' * 32, 'recovery_error': ''}), encoding='utf-8')
+            with mock.patch.object(helper, 'monitor_config', return_value={'example.com': True}), \
+                 mock.patch.object(helper, 'monitor_state_path', return_value=state_path), \
+                 mock.patch.object(helper, 'monitor_running', return_value=True):
+                result = helper.monitor_status()[0]
+        self.assertTrue(result['running'])
+        self.assertEqual(result['state'], 'recovering')
+        self.assertEqual(result['watch_count'], 17)
+        self.assertFalse(result['coverage_complete'])
+        self.assertEqual(result['overflows'], 1)
+        self.assertEqual(result['recovery_scan_id'], 'b' * 32)
+
     def test_file_write_triggers_event_without_modifying_site(self):
         with tempfile.TemporaryDirectory() as temp:
             base = pathlib.Path(temp)

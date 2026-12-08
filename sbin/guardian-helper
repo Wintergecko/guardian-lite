@@ -96,6 +96,7 @@ MONITOR_CONFIG = ROOT / 'realtime.json'
 MAIL_PATHS = ('/usr/sbin/sendmail', '/usr/lib/sendmail')
 MAX_MONITOR_DOMAINS = 5
 MAX_WATCH_DIRS = 450
+MAX_MONITOR_OVERFLOWS_PER_HOUR = 3
 WATCH_SUFFIXES = ('.php', '.phtml', '.phar', '.inc', '.htaccess', '.user.ini')
 EMAIL_RE = re.compile(r'^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$')
 
@@ -2197,15 +2198,49 @@ def monitor_set(domain, enable):
 def monitor_status():
     config = monitor_config()
     result = []
+    now = time.time()
     for domain in sorted(config):
         state = read_json(monitor_state_path(domain), {})
         alive = monitor_running(domain)
         stamp = float(state.get('heartbeat', 0)) if isinstance(state, dict) else 0
-        active = alive and (time.time() - stamp < 120)
+        age = max(0, int(now - stamp)) if stamp else None
+        active = alive and age is not None and age < 35
         result.append({'domain': domain, 'running': active,
                        'state': state.get('state', 'unknown') if active else 'stopped',
-                       'watch_count': state.get('watch_count', 0) if active else 0})
+                       'watch_count': state.get('watch_count', 0) if active else 0,
+                       'heartbeat_age_seconds': age,
+                       'coverage_complete': state.get('coverage_complete') is True if active else False,
+                       'overflows': state.get('overflows', 0) if active else 0,
+                       'recovery_scan_id': state.get('recovery_scan_id', '') if active else '',
+                       'recovery_error': state.get('recovery_error', '') if active else ''})
     return result
+
+
+def monitor_overflow_scan(domain):
+    try:
+        result = enqueue_scan(domain, 'monitor-overflow')
+    except (OSError, ValueError):
+        return {'id': '', 'error': 'Vollscan konnte nach dem Ereignis-Queue-Ueberlauf nicht eingereiht werden.'}
+    jobid = result.get('id', '') if isinstance(result, dict) else ''
+    if not isinstance(jobid, str) or not JOB_ID.fullmatch(jobid):
+        return {'id': '', 'error': 'Vollscan-Auftrag nach dem Ereignis-Queue-Ueberlauf ist ungueltig.'}
+    if result.get('status') == 'queued':
+        dispatch_next_scan()
+    return {'id': jobid, 'error': ''}
+
+
+def monitor_overflow_window(history, now=None, record=False):
+    now = time.time() if now is None else float(now)
+    recent = []
+    if isinstance(history, list):
+        for stamp in history[-24:]:
+            if isinstance(stamp, (int, float)) and 0 <= now - float(stamp) < 3600:
+                recent.append(float(stamp))
+    allowed = len(recent) < MAX_MONITOR_OVERFLOWS_PER_HOUR
+    if record:
+        recent.append(now)
+        allowed = len(recent) <= MAX_MONITOR_OVERFLOWS_PER_HOUR
+    return recent, allowed
 
 
 # Linux inotify: each subdirectory needs its own watch. Hard limit avoids a VPS DoS.
@@ -2242,7 +2277,27 @@ def watch_worker(domain):
     by_wd = {}
     limited = False
     recent = {}
+    prior_state = read_json(monitor_state_path(domain), {})
+    prior_state = prior_state if isinstance(prior_state, dict) else {}
+    overflow_times, _ = monitor_overflow_window(prior_state.get('overflow_epochs', []))
+    overflows = min(1000000, max(0, int(prior_state.get('overflows', 0)))) if str(prior_state.get('overflows', 0)).isdigit() else 0
+    last_overflow = str(prior_state.get('last_overflow', ''))[:40]
+    recovery_scan_id = prior_state.get('recovery_scan_id', '')
+    if not isinstance(recovery_scan_id, str) or not JOB_ID.fullmatch(recovery_scan_id):
+        recovery_scan_id = ''
+    recovery_error = str(prior_state.get('recovery_error', ''))[:200]
     try:
+        def write_state(state=None):
+            state = state or ('degraded' if limited or recovery_error else
+                              'recovering' if recovery_scan_id else 'running')
+            write_json(monitor_state_path(domain), {
+                'pid': os.getpid(), 'state': state, 'started': started,
+                'heartbeat': time.time(), 'watch_count': len(by_wd),
+                'coverage_complete': not limited and not recovery_scan_id and not recovery_error,
+                'overflows': overflows, 'last_overflow': last_overflow,
+                'overflow_epochs': overflow_times,
+                'recovery_scan_id': recovery_scan_id, 'recovery_error': recovery_error})
+
         def add_tree(path, rel='', depth=0):
             nonlocal limited
             if depth > 12 or len(by_wd) >= MAX_WATCH_DIRS:
@@ -2269,19 +2324,32 @@ def watch_worker(domain):
             except OSError:
                 limited = True
         add_tree(root)
-        state = 'degraded' if limited else 'running'
-        write_json(monitor_state_path(domain), {'pid': os.getpid(), 'state': state,
-                   'started': utc_now(), 'heartbeat': time.time(), 'watch_count': len(by_wd)})
+        started = utc_now()
+        if recovery_error == 'Queue-Ueberlauf; Wiederherstellung laeuft.' and not recovery_scan_id:
+            recovery = monitor_overflow_scan(domain)
+            recovery_scan_id = recovery.get('id', '')
+            recovery_error = recovery.get('error', '')
+        write_state()
         incident_log('monitor_started', 'warning' if limited else 'info', domain,
                      'Live-Monitor gestartet; %d Verzeichnisse%s' %
                      (len(by_wd), ' (Limit erreicht)' if limited else ''))
         last_heartbeat = 0
         while domain in monitor_config():
             now = time.time()
-            if now - last_heartbeat > 25:
-                write_json(monitor_state_path(domain), {'pid': os.getpid(),
-                    'state': 'degraded' if limited else 'running', 'started': utc_now(),
-                    'heartbeat': now, 'watch_count': len(by_wd)})
+            if recovery_scan_id:
+                recovery = read_scan(recovery_scan_id, include_output=False)
+                if not recovery:
+                    recovery_error = 'Vollscan-Bericht nach dem Queue-Ueberlauf fehlt.'
+                    recovery_scan_id = ''
+                elif recovery.get('status') in ('finished', 'error', 'interrupted'):
+                    if recovery.get('status') == 'finished':
+                        if not recovery_error.startswith('Zu viele Queue-Ueberlaeufe'):
+                            recovery_error = ''
+                    else:
+                        recovery_error = 'Vollscan nach dem Queue-Ueberlauf wurde nicht abgeschlossen.'
+                    recovery_scan_id = ''
+            if now - last_heartbeat > 10:
+                write_state()
                 last_heartbeat = now
             readable, _, _ = select.select([fd], [], [], 3)
             if not readable:
@@ -2291,6 +2359,7 @@ def watch_worker(domain):
             except BlockingIOError:
                 continue
             offset = 0
+            rebuild_watches = False
             while offset + IN_EVENT.size <= len(payload):
                 wd, mask, cookie, namelen = IN_EVENT.unpack_from(payload, offset)
                 offset += IN_EVENT.size
@@ -2299,9 +2368,23 @@ def watch_worker(domain):
                 name = payload[offset:offset + namelen].split(b'\x00', 1)[0].decode('utf-8', 'replace')
                 offset += namelen
                 if mask & IN_Q_OVERFLOW:
-                    limited = True
-                    incident_log('monitor_overflow', 'warning', domain, 'inotify-Queue uebergelaufen; erneuten Vollscan ausfuehren.')
-                    continue
+                    overflows += 1
+                    overflow_times, within_budget = monitor_overflow_window(overflow_times, now, record=True)
+                    last_overflow = utc_now()
+                    if within_budget:
+                        recovery_error = 'Queue-Ueberlauf; Wiederherstellung laeuft.'
+                        write_state()
+                        recovery = monitor_overflow_scan(domain)
+                        recovery_scan_id = recovery.get('id', '')
+                        recovery_error = recovery.get('error', '')
+                    else:
+                        recovery_error = 'Zu viele Queue-Ueberlaeufe in einer Stunde; weitere automatische Scans pausiert.'
+                    incident_log('monitor_overflow', 'warning', domain,
+                                 'inotify-Queue uebergelaufen; Verzeichnisse werden neu erfasst und ein Vollscan eingeplant.'
+                                 if recovery_scan_id else
+                                 'inotify-Queue uebergelaufen; ' + (recovery_error or 'Vollscan nicht eingeplant.'))
+                    rebuild_watches = True
+                    break
                 if mask & IN_IGNORED:
                     by_wd.pop(wd, None)
                     continue
@@ -2366,12 +2449,33 @@ def watch_worker(domain):
                                          'ClamAV meldet Malware. Datei nicht automatisch veraendert.', rel)
                 except (ValueError, OSError, subprocess.TimeoutExpired):
                     continue
+            if rebuild_watches:
+                os.close(fd)
+                fd = -1
+                fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+                if fd < 0:
+                    raise OSError(ctypes.get_errno(), 'inotify nach Queue-Ueberlauf konnte nicht neu gestartet werden')
+                by_wd.clear()
+                limited = False
+                recent.clear()
+                add_tree(root)
+                if not by_wd:
+                    raise ValueError('Keine Verzeichnisse nach inotify-Queue-Ueberlauf erneut erfasst.')
+                write_state()
+                incident_log('monitor_recovered', 'warning' if limited or recovery_error else 'info', domain,
+                             'Live-Monitor hat die Verzeichnisabdeckung nach Queue-Ueberlauf neu aufgebaut.'
+                             if not recovery_error else recovery_error[:180])
+                last_heartbeat = 0
         incident_log('monitor_stopped', 'info', domain, 'Live-Monitor beendet')
         return 0
     finally:
-        os.close(fd)
+        if fd >= 0:
+            os.close(fd)
         write_json(monitor_state_path(domain), {'pid': 0, 'state': 'stopped',
-                                                 'heartbeat': time.time(), 'watch_count': 0})
+                   'heartbeat': time.time(), 'watch_count': 0, 'coverage_complete': False,
+                   'overflows': overflows, 'last_overflow': last_overflow,
+                   'overflow_epochs': overflow_times,
+                   'recovery_scan_id': recovery_scan_id, 'recovery_error': recovery_error})
 
 
 def job_path(jobid):
@@ -2744,13 +2848,19 @@ def admin_tool_candidates(docroot):
                     base = entry.name.lower()
                     adminer_name = re.fullmatch(r'adminer(?:[-_.][0-9][0-9._-]*)?\.php', base) is not None
                     tinyfm_name = base in ('tinyfilemanager.php', 'tiny-file-manager.php', 'filemanager.php')
+                    phpmini_name = base == 'phpminiadmin.php'
+                    phplite_name = base == 'phpliteadmin.php'
+                    path_parts = pathlib.PurePosixPath(relative).parts
+                    phpmyadmin_name = (base in ('index.php', 'phpmyadmin.php') and
+                                       any(part.lower() in ('phpmyadmin', 'pma') for part in path_parts[:-1]))
+                    named_tool = adminer_name or tinyfm_name or phpmini_name or phplite_name or phpmyadmin_name
                     if info.st_size > MAX_ADMIN_TOOL_FILE_BYTES:
-                        incomplete = incomplete or adminer_name or tinyfm_name
+                        incomplete = incomplete or named_tool
                         continue
                     if not safe_relative(relative):
                         incomplete = True
                         continue
-                    if not adminer_name and not tinyfm_name:
+                    if not named_tool:
                         continue
                     metadata, file_dirfd, leaf = file_metadata(docroot, relative, MAX_ADMIN_TOOL_FILE_BYTES)
                     try:
@@ -2773,6 +2883,12 @@ def admin_tool_candidates(docroot):
                         tool = 'Adminer'
                     elif tinyfm_name and (b'tinyfilemanager' in prefix or b'tiny file manager' in prefix):
                         tool = 'TinyFileManager'
+                    elif phpmini_name and (b'phpminiadmin' in prefix or b'phpminiadmin.sourceforge.net' in prefix):
+                        tool = 'phpMiniAdmin'
+                    elif phplite_name and (b'phpliteadmin' in prefix or b'phpliteadmin.org' in prefix):
+                        tool = 'phpLiteAdmin'
+                    elif phpmyadmin_name and b'phpmyadmin' in prefix:
+                        tool = 'phpMyAdmin'
                     else:
                         continue
                     findings.append({'path': relative, 'tool': tool, 'state': 'review',

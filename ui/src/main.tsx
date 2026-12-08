@@ -1394,24 +1394,12 @@ function currentModuleTarget(): string | null {
   return target && target !== 'guardian-dashboard-top' ? target : null;
 }
 
-const THEME_STORAGE_KEY = 'guardian-lite.sentinel.theme';
-
-function readThemePreference(): boolean {
-  try {
-    return window.localStorage.getItem(THEME_STORAGE_KEY) !== 'light';
-  } catch (error: unknown) {
-    console.error('Sentinel theme preference could not be read.', error);
-    return true;
-  }
-}
-
 function App({ status, exportUrl, dockerUrls }: {
   status: DashboardStatus;
   exportUrl: string;
   dockerUrls: { status: string; file: string; manage: string };
 }) {
   const [language, setLanguage] = useState<'de' | 'en'>('de');
-  const [darkMode, setDarkMode] = useState(readThemePreference);
   const [activeGroup, setActiveGroup] = useState('overview');
   const [openGroup, setOpenGroup] = useState('');
   const [activeTarget, setActiveTarget] = useState<string | null>(currentModuleTarget);
@@ -1439,7 +1427,24 @@ function App({ status, exportUrl, dockerUrls }: {
     page.classList.add('sentinel-enabled');
     return () => {
       shell.classList.remove('sentinel-ready');
-      page.classList.remove('sentinel-enabled', 'sentinel-dark', 'sentinel-light', 'sentinel-module-active', 'sentinel-dashboard-active', 'sentinel-react-page-active');
+      page.classList.remove('sentinel-enabled', 'sentinel-module-active', 'sentinel-dashboard-active', 'sentinel-react-page-active');
+    };
+  }, []);
+
+  useEffect(() => {
+    const page = document.querySelector('.guardian');
+    if (!page) return;
+    const syncPleskTheme = () => {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      page.classList.toggle('sentinel-dark', isDark);
+      page.classList.toggle('sentinel-light', !isDark);
+    };
+    syncPleskTheme();
+    const observer = new MutationObserver(syncPleskTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => {
+      observer.disconnect();
+      page.classList.remove('sentinel-dark', 'sentinel-light');
     };
   }, []);
 
@@ -1456,18 +1461,6 @@ function App({ status, exportUrl, dockerUrls }: {
     document.querySelector('.guardian')?.classList.toggle('sentinel-react-page-active', isReactPage);
     document.querySelector('.guardian')?.setAttribute('data-sentinel-target', target || '');
   }, [activeTarget]);
-
-  useEffect(() => {
-    const page = document.querySelector('.guardian');
-    page?.classList.toggle('sentinel-dark', darkMode);
-    page?.classList.toggle('sentinel-light', !darkMode);
-    page?.setAttribute('data-sentinel-theme', darkMode ? 'dark' : 'light');
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, darkMode ? 'dark' : 'light');
-    } catch (error: unknown) {
-      console.error('Sentinel theme preference could not be saved.', error);
-    }
-  }, [darkMode]);
 
   useEffect(() => {
     if (!status.available || !selectedJail) {
@@ -1602,23 +1595,13 @@ function App({ status, exportUrl, dockerUrls }: {
   }
 
   const labels = language === 'de'
-    ? { subtitle: 'Sicherheitsverwaltung für Plesk', available: 'Serverstatus geladen', unavailable: 'Status nicht verfügbar', running: 'Aktiv', stopped: 'Gestoppt', missing: 'Nicht installiert', unknown: 'Unbekannt', blocked: 'Gesperrte IPs', jails: 'Aktive Jails', events: 'Ereignisse (max. 200)', firewall: 'Plesk-Firewall', recent: 'Letzte Ereignisse', noEvents: 'Keine Ereignisse gespeichert.', language: 'Sprache', theme: darkMode ? 'Helles Design' : 'Dunkles Design', apply: 'Änderungen sichern und anwenden', backups: 'Sichere Wiederherstellung', noBackups: 'Noch keine Fail2ban-Backups vorhanden.', restore: 'Wiederherstellen' }
-    : { subtitle: 'Security management for Plesk', available: 'Server status loaded', unavailable: 'Status unavailable', running: 'Active', stopped: 'Stopped', missing: 'Not installed', unknown: 'Unknown', blocked: 'Blocked IPs', jails: 'Active jails', events: 'Events (max. 200)', firewall: 'Plesk firewall', recent: 'Recent events', noEvents: 'No events recorded.', language: 'Language', theme: darkMode ? 'Light theme' : 'Dark theme', apply: 'Back up and apply changes', backups: 'Safe restore points', noBackups: 'No Fail2ban backups yet.', restore: 'Restore' };
+    ? { subtitle: 'Sicherheitsverwaltung für Plesk', available: 'Serverstatus geladen', unavailable: 'Status nicht verfügbar', running: 'Aktiv', stopped: 'Gestoppt', missing: 'Nicht installiert', unknown: 'Unbekannt', blocked: 'Gesperrte IPs', jails: 'Aktive Jails', events: 'Ereignisse (max. 200)', firewall: 'Plesk-Firewall', recent: 'Letzte Ereignisse', noEvents: 'Keine Ereignisse gespeichert.', language: 'Sprache', apply: 'Änderungen sichern und anwenden', backups: 'Sichere Wiederherstellung', noBackups: 'Noch keine Fail2ban-Backups vorhanden.', restore: 'Wiederherstellen' }
+    : { subtitle: 'Security management for Plesk', available: 'Server status loaded', unavailable: 'Status unavailable', running: 'Active', stopped: 'Stopped', missing: 'Not installed', unknown: 'Unknown', blocked: 'Blocked IPs', jails: 'Active jails', events: 'Events (max. 200)', firewall: 'Plesk firewall', recent: 'Recent events', noEvents: 'No events recorded.', language: 'Language', apply: 'Back up and apply changes', backups: 'Safe restore points', noBackups: 'No Fail2ban backups yet.', restore: 'Restore' };
   const lang = language === 'de' ? 'label' : 'english';
 
   return (
     <>
       <aside className="sentinel-sidebar" aria-label={language === 'de' ? 'Hauptnavigation' : 'Main navigation'}>
-        <a className="sentinel-brand" href="#guardian-dashboard-top" onClick={(event) => {
-          event.preventDefault();
-          setActiveGroup('overview');
-          setOpenGroup('');
-          setActiveTarget(null);
-          navigateTo('guardian-dashboard-top');
-        }}>
-          <span className="sentinel-brand-mark" aria-hidden="true">S</span>
-          <span><strong>Sentinel</strong><small>SECURITY</small></span>
-        </a>
         <nav className="sentinel-nav" aria-label={language === 'de' ? 'Module' : 'Modules'}>
           {menu.map((group) => (
             <section className="sentinel-nav-group" key={group.id}>
@@ -1656,15 +1639,6 @@ function App({ status, exportUrl, dockerUrls }: {
           <select id="sentinel-language" value={language} onChange={(event) => setLanguage(event.currentTarget.value === 'en' ? 'en' : 'de')}>
             <option value="de">Deutsch</option><option value="en">English</option>
           </select>
-          <button
-            type="button"
-            className="sentinel-theme-toggle"
-            aria-pressed={darkMode}
-            aria-label={language === 'de'
-              ? `Aktuelles Design: ${darkMode ? 'dunkel' : 'hell'}. ${darkMode ? 'Zum hellen Design wechseln' : 'Zum dunklen Design wechseln'}.`
-              : `Current theme: ${darkMode ? 'dark' : 'light'}. Switch to ${darkMode ? 'light' : 'dark'} theme.`}
-            onClick={() => setDarkMode((current) => !current)}
-          >{labels.theme}</button>
         </div>
       </aside>
       {activeMenuItem && (

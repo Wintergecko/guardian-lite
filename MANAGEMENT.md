@@ -1,4 +1,6 @@
-# Guardian Lite 0.28.55 – Schutzverwaltung und Plesk-Praxistest
+# Guardian Lite 0.28.60 – Schutzverwaltung und Plesk-Praxistest
+
+Der Turnstile-Anmeldeschutz bietet feste WordPress-, Joomla- und allgemeine Login-Profile. Waehle das Profil je Domain; bekannte API-Pfade und WordPress XML-RPC werden in den neuen Profilen nicht herausgefordert.
 
 ## Navigation
 
@@ -90,6 +92,7 @@ Die Laenderzuordnung ist nur ein ungefaehrer Netzstandort: VPNs, Forward-Proxies
 | Turnstile-Bot-Challenge | PHP-cURL fuer genau den ausgewählten Plesk-PHP-Handler, HTTPS-Ausgangsverbindung und eigene Cloudflare-Site-/Secret-Keys. Kein globales `php-curl`, falls die Domain einen separaten Plesk-Handler nutzt. |
 | WordPress-Core-Pruefsummen | WP-CLI als root-eigene Datei unter `/usr/local/bin/wp`, `/usr/bin/wp` oder `/bin/wp`; systemweite PHP-CLI und ausgehender HTTPS-Zugriff auf WordPress.org. Guardian installiert WP-CLI nicht. |
 | WordPress.org-Themes | Root-Verwaltung, lesbarer WordPress-Docroot und HTTPS-Zugriff auf `api.wordpress.org` und `downloads.wordpress.org`; WP-CLI wird hier nicht benoetigt. Pro Domain maximal 40 Theme-Verzeichnisse, 128 MiB Theme-Archive und 512 MiB entpackte Daten je Pruefung. |
+| Joomla-Core-Pruefsummen | Root-Verwaltung, Joomla-Core-Manifest und HTTPS-Zugriff auf `getpanopticon.com`; pro Domain hoechstens 30.000 Eintraege, 2 MiB komprimierte und 16 MiB entpackte Hashliste sowie 180 Sekunden Dateipruefung. |
 | CMS-Datenbank-Signaturscan | WordPress: root-eigene WP-CLI; Joomla/Magento: root-eigenes `mysqldump` oder `mariadb-dump`; jeweils aktuelle ClamAV-Signaturen. Joomla/Magento benoetigen statische Datenbankwerte in den CMS-PHP-Konfigurationen. Der Export wird bis 512 MiB durch eine Pipe geleitet, nicht auf Platte geschrieben. |
 | AbuseIPDB | HTTPS-Ausgangsverbindung und eigener API-Key; kein Serverpaket. |
 
@@ -99,11 +102,19 @@ Unter **Verwaltung → Speicher & Backups** zeigt Guardian pro Bereich die beleg
 
 Baselines sind auf 20 Verzeichnisse, 512 MiB Gesamtspeicher, 64 MiB und 5000 Dateien pro Baseline begrenzt. PHP-/WAF-Backups sind auf 200 Eintraege und 256 MiB begrenzt. Bei voller Quote wird eine neue Sicherung vor einer Aenderung abgelehnt. Guardian loescht alte Sicherungen nie automatisch. Neben der Einzelloeschung gibt es eine einmalige Aufbewahrungsvorschau: Der Administrator legt 30 bis 3650 Tage fest und bestaetigt danach separat die angezeigten Kandidaten. Die jeweils drei neuesten Backups je Typ/Ziel bleiben erhalten; Baselines behalten die drei neuesten je Domain. Aktive WAF-Rollbacks, ausgewaehlte Baselines, Auto-Reparatur-Quellen, unvollstaendige oder undatierte Baselines sowie alte WAF-Engine-Backups werden nicht automatisch vorgemerkt. Der Bestand wird vor dem Loeschen erneut geprueft; hat er sich seit der Vorschau geaendert, wird die Bestaetigung abgelehnt. Vor jeder Bereinigung VPS-Snapshot und externe Sicherung pruefen.
 
+## Aenderungsprotokoll
+
+Schreibende Verwaltungsaktionen ueber den Manager erzeugen vor und nach der Aktion je einen Eintrag in `/var/lib/guardian-lite/management/config-audit.jsonl`. Eintraege enthalten den Plesk-Login, Aktion, Zeit, Erfolg/Fehler, SHA-256-Fingerprints der Manager-Konfiguration sowie des betroffenen PHP-, WAF-, CRS- oder Website-Konfigurationsziels und die zugehoerigen Backup-IDs. Schluessel und Anforderungswerte werden nicht protokolliert. Jeder Eintrag enthaelt den Hash des vorigen Eintrags; die Oberflaeche prueft die Kette und bietet einen JSON-Export fuer externe Archivierung.
+
+Das Journal ist root-privat, append-only durch die Manager-Schnittstelle und auf 10 MiB begrenzt. Eine ungueltige Hashkette oder ein volles Journal blockiert neue schreibende Manager-Aktionen. Der Betreiber muss den verifizierten Export ausserhalb des Servers archivieren und das Journal kontrolliert sichern, bevor weiterer Schreibbetrieb moeglich ist. Ein automatischer externer Log-Sink ist nicht eingerichtet.
+
 ## Malware-Scan-Warteschlange
 
 Manuelle und geplante Vollscans werden FIFO aus einer root-privaten Warteschlange gestartet. Der Plesk-Stundentask kann alle faelligen Domains einreihen; pro Domain bleiben mindestens 24 Stunden zwischen tatsaechlichen Scanstarts. Gleichzeitig laeuft immer nur ein ClamAV-Vollscan. Maximal 100 Auftraege koennen warten; bei voller Queue wird der Auftrag abgelehnt und die Oberflaeche zeigt die wartenden Domains an. Der Worker startet den naechsten Auftrag nach Abschluss oder Fehler des vorherigen. Fuer jeden Scan gelten weiterhin die vorhandenen Dateigroessen-, Dateianzahl-, Laufzeit- und CPU-Prioritaetsgrenzen.
 
-Nach einem ClamAV-Vollscan prueft Guardian ausserdem begrenzt auf Adminer- und TinyFileManager-Kandidaten. Die read-only Pruefung nutzt bekannte PHP-Dateinamen plus Textmarker, maximal 5000 Dateien, 10000 Dateisystemeintraege, 2 MiB je Kandidatendatei, 16 Verzeichnisebenen, zehn Sekunden und 25 Meldungen. Symlinks und andere Dateisysteme werden nicht verfolgt; erkannte Begrenzungen erscheinen als unvollstaendig/begrenzt. Treffer sind Admin-Tool-Hinweise, keine Malware-Befunde; sie zeigen Pfad und SHA-256, aber keinen Quelltext. Guardian deaktiviert, quarantiniert oder loescht diese Dateien nie automatisch.
+Nach einem ClamAV-Vollscan prueft Guardian ausserdem begrenzt auf Adminer-, TinyFileManager-, phpMiniAdmin-, phpLiteAdmin- und phpMyAdmin-Kandidaten. Die read-only Pruefung kombiniert bekannte PHP-Dateinamen/Pfadsegmente mit Quelltextmarkern, maximal 5000 Dateien, 10000 Dateisystemeintraege, 2 MiB je Kandidatendatei, 16 Verzeichnisebenen, zehn Sekunden und 25 Meldungen. Symlinks und andere Dateisysteme werden nicht verfolgt; erkannte Begrenzungen erscheinen als unvollstaendig/begrenzt. Treffer sind Admin-Tool-Hinweise, keine Malware-Befunde; sie zeigen Pfad und SHA-256, aber keinen Quelltext. Guardian deaktiviert, quarantiniert oder loescht diese Dateien nie automatisch. Die Marker sind heuristisch und benoetigen Pflege bei Upstream-Aenderungen.
+
+Die Live-Dateiwache aktualisiert ihren root-privaten Heartbeat alle zehn Sekunden; der UI-Status gilt nach 35 Sekunden ohne Heartbeat als nicht erreichbar. Bei inotify-Queue-Ueberlauf erstellt Guardian den Watch-Deskriptor neu und stellt die aktuelle Verzeichnisabdeckung wieder her. Pro Domain reiht der Monitor hoechstens drei automatische Vollscans je Stunde ein; bei laufendem Scan wird der Auftrag dedupliziert. Bis zum Abschluss des Wiederherstellungsscans wird die Abdeckung als `recovering` ausgewiesen; fehlgeschlagene Vollscans bleiben `degraded`. Ein fehlgeschlagener Vollscan-Eintrag oder Watch-Neuaufbau stoppt den Worker; der naechste Plesk-Stundentask versucht den Neustart erneut.
 
 ### Lokaler RapidScan-Cache
 
@@ -221,6 +232,12 @@ Im Verwaltungstab kann der Administrator die Core-Dateien einer gehosteten WordP
 Das Core-Ergebnis meldet erkannte Dateiabweichungen mit Pfad und Regelkennung, speichert einen Bericht und erzeugt einen Incident bei Abweichungen. Dateien werden nicht geaendert. WordPress.org-Core-Pruefsummen verwenden laut WP-CLI MD5-Pruefwerte ueber HTTPS und sind kein signierter Paketnachweis.
 
 Eine zweite Aktion prueft Plugins mit `wp plugin verify-checksums --all`. WordPress.org-Plugins mit vorhandenen Checksums werden verglichen. Plugins ohne oeffentliche Checksums (typischerweise kommerzielle/eigene Plugins) werden separat aufgefuehrt und ergeben den Status **partial**, nicht **verified**. Themes, Must-Use-Plugins, eigene Dateien und automatische Reparatur bleiben unberuecksichtigt. Die Pruefung beweist daher nicht, dass die gesamte Website frei von Malware ist. [WP-CLI-Pluginpruefung](https://developer.wordpress.org/cli/commands/plugin/verify-checksums/)
+
+## Joomla-Core-Teilpruefsummen
+
+Die manuelle Aktion **Joomla-Core pruefen** liest die Version aus `administrator/manifests/files/joomla.xml` und vergleicht versionierte PHP-, JavaScript- und INI-Dateien mit einer SHA-256-Liste von [Akeeba Panopticon](https://getpanopticon.com/checksums/index.html). Die Liste wird bei jeder Pruefung per HTTPS geladen; dadurch wird die installierte Joomla-Version an den Anbieter uebermittelt. Akeeba leitet diese Hashlisten aus den offiziellen Joomla-Vollpaketen ab, ist aber keine Joomla-Projektquelle und signiert die Listen nicht.
+
+Der Bericht bleibt immer **partial**, selbst wenn alle gelisteten Dateien passen: andere Dateitypen, Erweiterungen, Themes und angepasste Dateien sind nicht abgedeckt. Fehlende oder abweichende gelistete Dateien erzeugen einen Incident. Symlinks, Sonderdateien, unlesbare Dateien und Dateien ueber 64 MiB machen den Bericht unvollstaendig. Guardian aendert oder repariert keine Dateien. [Format und Abdeckung der Hashquelle](https://getpanopticon.com/checksums/index.html)
 
 ### WordPress-Datenbankindikatoren
 

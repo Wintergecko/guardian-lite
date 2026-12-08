@@ -86,6 +86,8 @@ class ScanUiTests(unittest.TestCase):
         self.assertIn('keine Malware-Einstufung', view)
         self.assertIn('admin_tool_candidates', helper)
         self.assertIn("'state': 'review'", helper)
+        for name in ('Adminer', 'TinyFileManager', 'phpMiniAdmin', 'phpLiteAdmin', 'phpMyAdmin'):
+            self.assertIn(name, helper)
         scanner = helper.split('def admin_tool_candidates', 1)[1].split('\ndef ignored_hash_set', 1)[0]
         self.assertNotIn('unlink(', scanner)
         self.assertNotIn('rmtree(', scanner)
@@ -174,6 +176,6 @@ class ScanUiTests(unittest.TestCase):
 
     def test_versions(self):
         version = ET.parse(ROOT / 'meta.xml').getroot().findtext('version')
-        self.assertEqual(version, '0.28.55')
+        self.assertEqual(version, '0.28.60')
         for file in ('plib/controllers/IndexController.php', 'plib/views/scripts/index/index.phtml'):
             self.assertIn(version, (ROOT / file).read_text())

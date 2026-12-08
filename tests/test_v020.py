@@ -238,6 +238,14 @@ class NewFeatureTests(unittest.TestCase):
             adminer.write_bytes(b'<?php /* Adminer database management https://www.adminer.org */')
             tinyfm = root / 'filemanager.php'
             tinyfm.write_bytes(b'<?php // TinyFileManager web file manager')
+            phpminiadmin = root / 'phpminiadmin.php'
+            phpminiadmin.write_bytes(b'<?php // phpMiniAdmin MySQL administration script')
+            phpliteadmin = root / 'phpliteadmin.php'
+            phpliteadmin.write_bytes(b'<?php define("PROJECT", "phpLiteAdmin");')
+            phpmyadmin_dir = root / 'phpMyAdmin'
+            phpmyadmin_dir.mkdir()
+            phpmyadmin = phpmyadmin_dir / 'index.php'
+            phpmyadmin.write_bytes(b'<!doctype html><title>phpMyAdmin</title>')
             (root / 'adminer.php.bak').write_bytes(b'Adminer adminer.org')
             (root / 'adminer-copy.php').write_bytes(b'<?php echo "hello";')
             (root / 'linked-adminer.php').symlink_to(adminer)
@@ -245,7 +253,9 @@ class NewFeatureTests(unittest.TestCase):
             result = h.admin_tool_candidates(root)
 
             self.assertEqual({(item['tool'], item['path']) for item in result['findings']}, {
-                ('Adminer', 'adminer-4.8.1.php'), ('TinyFileManager', 'filemanager.php')})
+                ('Adminer', 'adminer-4.8.1.php'), ('TinyFileManager', 'filemanager.php'),
+                ('phpMiniAdmin', 'phpminiadmin.php'), ('phpLiteAdmin', 'phpliteadmin.php'),
+                ('phpMyAdmin', 'phpMyAdmin/index.php')})
             self.assertTrue(all(len(item['sha256']) == 64 for item in result['findings']))
             self.assertTrue(result['incomplete'])  # Symlink skipped; never followed.
             self.assertFalse(result['truncated'])

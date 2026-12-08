@@ -16,7 +16,7 @@ class pm_Settings {
 class pm_Session {
     public static $admin = true;
     public static $impersonated = false;
-    public static function getClient() { return new class { public function isAdmin() { return pm_Session::$admin; } }; }
+    public static function getClient() { return new class { public function isAdmin() { return pm_Session::$admin; } public function getProperty($key) { return $key === 'login' ? 'admin' : null; } }; }
     public static function isImpersonated() { return self::$impersonated; }
 }
 class pm_Domain {
@@ -30,7 +30,10 @@ class pm_ApiCli {
     public static $calls = [];
     public static function callSbin($command, $args, $mode, $env = [], $stdin = '') {
         self::$calls[] = [$command, $args, $env, $stdin];
-        return ['code' => 0, 'stdout' => json_encode(['ok' => true, 'result' => ['message' => 'Saved']])];
+        $request = json_decode($stdin, true);
+        $result = (($request['action'] ?? '') === 'audit-export')
+            ? ['ok' => true, 'entries' => [], 'bytes' => 0] : ['message' => 'Saved'];
+        return ['code' => 0, 'stdout' => json_encode(['ok' => true, 'result' => $result])];
     }
 }
 class ManagementRequest {
@@ -84,6 +87,7 @@ try { $controller->manageAction(); } catch (ManagementRedirect $e) { checkManage
 checkManagement($command === 'guardian-manager' && $args === ['request'] && $env === [], 'Secrets must use stdin, not arguments/environment');
 $request = json_decode($stdin, true);
 checkManagement($request['abuseipdb_key'] === 'PRIVATE_API_SECRET' && $request['consent'] === true, 'Secret or checkbox lost');
+checkManagement(($request['actor'] ?? '') === 'admin', 'Plesk operator identity was not attached to the manager request');
 checkManagement(strpos(json_encode(pm_Settings::$data), 'PRIVATE_') === false, 'Request secret leaked into settings feedback');
 
 $controller->request->post = ['csrf' => 'test-token', 'operation' => 'ignore-add',
@@ -361,4 +365,13 @@ $controller->fail2banRestoreAction();
 $restoreCall = pm_ApiCli::$calls[count(pm_ApiCli::$calls) - 1];
 checkManagement($restoreCall[1] === ['fail2ban-restore', 'ssh', str_repeat('b', 32), str_repeat('a', 64)],
     'Fail2ban restore did not use validated fixed helper arguments');
+$controller->managementAuditExportAction();
+$auditCall = pm_ApiCli::$calls[count(pm_ApiCli::$calls) - 1];
+checkManagement($auditCall[0] === 'guardian-manager' && $auditCall[1] === ['request'] &&
+    (json_decode($auditCall[3], true)['action'] ?? '') === 'audit-export',
+    'Audit export did not use the fixed manager request');
+checkManagement(($controller->response->headers['Content-Disposition'] ?? '') ===
+    'attachment; filename="guardian-config-audit.json"' &&
+    (json_decode($controller->response->body, true)['ok'] ?? false),
+    'Audit export was not delivered as verified uncached JSON');
 echo "Management controller and template smoke: OK\n";

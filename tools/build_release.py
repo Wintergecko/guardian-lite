@@ -11,8 +11,37 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TOP_FILES = ('meta.xml', 'README.md', 'CHANGES.md', 'DESCRIPTION.md', 'SECURITY.md', 'MANAGEMENT.md',
-             'FEATURES.md', 'ARCHITEKTUR.md', 'SENTINEL-STATUS.md', 'LICENSE')
+             'FEATURES.md', 'FUNKTIONSUEBERSICHT.md', 'ARCHITEKTUR.md', 'SENTINEL-STATUS.md', 'LICENSE')
 TOP_DIRS = ('htdocs', 'plib', 'sbin', 'security')
+
+
+def validate_version_sources(version):
+    """Reject release packages with stale version labels in their source documents."""
+    expected = {
+        'CHANGES.md': '## %s –' % version,
+        'README.md': '# Guardian Lite %s –' % version,
+        'FEATURES.md': '# Weitere Features nach %s' % version,
+        'SECURITY.md': '# Guardian Lite v%s –' % version,
+        'MANAGEMENT.md': '# Guardian Lite %s –' % version,
+        'SENTINEL-STATUS.md': '# Sentinel Security: Liefer- und Pruefstatus %s' % version,
+        'ARCHITEKTUR.md': 'Stand: Version ' + version,
+        'FUNKTIONSUEBERSICHT.md': 'Stand: Version ' + version,
+        'plib/controllers/IndexController.php': "GUARDIAN_VERSION = '%s'" % version,
+        'plib/views/scripts/index/index.phtml': 'v=' + version,
+        'sbin/guardian-manager': 'Guardian-Lite/' + version,
+    }
+    for name, marker in expected.items():
+        path = ROOT / name
+        try:
+            contents = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeError) as exc:
+            raise ValueError('Cannot read version source %s: %s' % (name, exc))
+        if marker not in contents:
+            raise ValueError('%s is not synchronized to version %s' % (name, version))
+    readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+    for marker in ('guardian-lite-' + version + '.zip', '--tag v' + version):
+        if marker not in readme:
+            raise ValueError('README.md is not synchronized to version %s' % version)
 
 
 def build(dest, tag=None):
@@ -22,6 +51,7 @@ def build(dest, tag=None):
         raise ValueError('meta.xml version must be numeric semantic X.Y.Z')
     if root.findtext('id') != 'guardian-lite':
         raise ValueError('meta.xml ID must be guardian-lite')
+    validate_version_sources(version)
     if tag is not None and tag != 'v' + version:
         raise ValueError('Tag %s must match meta.xml v%s' % (tag, version))
     files = [ROOT / name for name in TOP_FILES]

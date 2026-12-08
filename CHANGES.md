@@ -1,3 +1,35 @@
+## 0.28.60 – CMS-spezifische Bot-Challenge-Profile
+
+- Fuehrt feste WordPress-, Joomla- und allgemeine Login-Profile fuer Turnstile ein; API-Pfade und WordPress XML-RPC bleiben ausserhalb der neuen Profile.
+- Behaelt vorhandene Installationen ohne Profil in einem Kompatibilitaetsprofil, statt deren Verhalten stillschweigend umzudeuten.
+- Erkennt veraltete Heartbeats, baut inotify-Watches nach Queue-Ueberlauf neu auf und startet einen Vollscan. Ueberlaufzeiten bleiben ueber Worker-Neustarts erhalten; nach mehr als drei pro Stunde bleibt die Abdeckung eingeschraenkt, bis der Betreiber den Monitor neu aktiviert.
+- Synchronisiert Erweiterungs-, UI-Cache-, Dokumentations- und Release-Version auf 0.28.60.
+
+## 0.28.59 – Inotify-Wiederherstellung und Abdeckungsstatus
+
+- Ergaenzt Heartbeat- und Abdeckungsstatus, Watch-Neuaufbau sowie automatische Vollscans nach inotify-Queue-Ueberlaeufen.
+- Begrenzt automatische Wiederherstellung auf drei Ueberlaeufe pro Stunde und behaelt den eingeschraenkten Status bei weiteren Ereignissen sichtbar.
+
+## 0.28.58 – Admin-Tool-Erkennung erweitern
+
+- Erweitert die read-only Markerpruefung um phpMiniAdmin, phpLiteAdmin und phpMyAdmin. Kandidaten benoetigen passende Dateinamen/Pfadsegmente und Quelltextmarker; keine Datei wird veraendert.
+- Ergaenzt Fixtures fuer die drei Werkzeuge und aktualisiert Reichweite und Grenzen in der Dokumentation.
+- Synchronisiert Extension-Version, UI-Cachekennungen, Dokumentation, Tests und Release-Metadaten auf 0.28.58.
+
+## 0.28.57 – Hashverkettetes Verwaltungs-Audit
+
+- Protokolliert schreibende Manager-Aktionen mit Plesk-Login, Status, Backup-IDs und Vorher/Nachher-Fingerprints fuer Manager-, PHP-, WAF-/CRS- und Website-Konfigurationen.
+- Fuehrt ein root-privates, append-only JSONL-Journal mit Hashkette und verifizierbarem JSON-Export ein. Bei Manipulation oder Erreichen von 10 MiB werden Manager-Schreibaktionen abgelehnt.
+- Synchronisiert Extension-Version, UI-Cachekennungen, Dokumentation, Tests und Release-Metadaten auf 0.28.57.
+
+## 0.28.56 – Joomla-Core-Teilpruefsummen
+
+- Ergaenzt eine manuelle, read-only Pruefung versionierter Joomla-Core-PHP-, JavaScript- und INI-Dateien mit SHA-256.
+- Hashlisten werden ueber HTTPS von Akeeba Panopticon geladen; die Joomla-Version wird dabei an den Drittanbieter uebermittelt.
+- Berichte bleiben als Teilpruefung gekennzeichnet. Die Quelle ist nicht signiert; es gibt keine Reparatur, keine Magento-Pruefung und keine Aussage zu nicht indizierten Dateien.
+- Passt Navigation, Panels, Formulare und Farbmodus an die Plesk-Oberflaeche an; verwendet Plesk-Theme-Tokens und entfernt die eigenstaendige dunkle App-Huelle.
+- Synchronisiert Extension-Version, UI-Cachekennungen, Dokumentation und Release-Metadaten auf 0.28.56.
+
 ## 0.28.55 – Plesk-Regeln eindeutig zuordnen
 
 - Die read-only Firewall-Tabelle zeigt jetzt die Plesk-Regel-ID jeder Zeile,

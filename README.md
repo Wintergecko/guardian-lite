@@ -1,4 +1,4 @@
-# Guardian Lite 0.28.55 – Plesk Security (Linux)
+# Guardian Lite 0.28.60 – Plesk Security (Linux)
 
 **Entwicklungsstand:** Die zwoelf Module des Sentinel-Gesamtauftrags sind noch
 nicht vollstaendig umgesetzt. Implementierung, lokale Tests, offene Funktionen
@@ -15,7 +15,7 @@ Open-Source-Sicherheitszentrale fuer Plesk Obsidian **18.0.55 oder neuer** auf L
 | Scanplanung | Stuendlicher Plesk-Task; FIFO-Warteschlange bis 100 Auftraege, einzelne Scans mit niedriger CPU-Prioritaet, mindestens 24h Abstand zwischen Scanstarts je Domain | Keine parallelen Scans; Scans brauchen weiterhin ClamAV lokal |
 | Document-Roots | Aufloesung aus Plesk-Hostingdaten, einschliesslich Zusatzdomains | Ziel muss im zugeordneten Webspace liegen und nicht root-eigen sein |
 | Quarantaene | Manuelles Verschieben verifizierter Funde und Wiederherstellen | Fingerprint-Kontrolle; kein Ueberschreiben; gleiches Dateisystem erforderlich |
-| Dateiwache | Opt-in-inotify und gezielte ClamAV-Einzeldateipruefung | Maximal 5 Domains / 450 Verzeichnisse je Domain; keine Ausfuehrungsblockade |
+| Dateiwache | Opt-in-inotify, gezielte ClamAV-Einzeldateipruefung, sichtbarer Heartbeat/Abdeckungsstatus; Queue-Overflow baut Watches neu auf und reiht einen Vollscan ein | Maximal 5 Domains / 450 Verzeichnisse; nach mehr als 3 Ueberlaeufen je Stunde pausiert automatische Wiederherstellung; keine Ausfuehrungsblockade |
 | Metadatenvergleich | Periodische Stichprobe fuer Domains mit Scanplanung | Bis 1500 Dateien; keine vollstaendige Integritaetspruefung |
 | Incidents / E-Mail | Privates Ereignisprotokoll mit 24h/7d/30d-Zeitreihe und Filtern fuer bis zu 200 aktuelle Eintraege, JSON-Export, gedrosselte Malwarewarnungen mit begrenzter Outbox und Wiederholungen | Kein Langzeit-/Zeitreihenspeicher; lokale Mailannahme ist kein Zustellnachweis; maximal 100 offene Warnungen und sechs Versuche |
 | Fail2Ban | Status und begrenzte Konfiguration aktiver Jails sowie globale `[DEFAULT]`-Werte (MaxRetry, FindTime, BanTime), manuelle IP-Sperren/-Freigaben, Backups und Rollback | `fail2ban-client` und konfigurierte Jails; erstellt keine Jails, Filter oder Actions; globale Änderungen laden den gesamten Fail2Ban-Dienst neu. Jail-Overrides bleiben erhalten; die CLI legt die Herkunft geerbter Werte nicht offen |
@@ -32,7 +32,8 @@ Open-Source-Sicherheitszentrale fuer Plesk Obsidian **18.0.55 oder neuer** auf L
 | PHP-Backup/Rollback | GUI mit Fingerprint-Pruefung, Recovery-Backup und FPM-Pruefung/Reload | Echte Plesk-Requests und Handler-Zuordnung auf dem Testserver pruefen |
 | Good-File-Reparatur | Baselines, manuelle und opt-in automatische Reparatur nach Vollscans, Rollback | Admin-freigegebene Quelle; keine Hersteller-Signatur; unbekannte Dateien bleiben unveraendert |
 | Speicherverwaltung | Speicherbedarf und freier Datentraeger; Baseline-Quota 512 MiB, Backup-Quota 256 MiB / 200 Eintraege; manuelle Einzelloeschung und bestaetigte Aufbewahrungsvorschau | Keine automatische Bereinigung; aktive Rollback-Quellen und die drei neuesten Wiederherstellungspunkte je Typ/Ziel bleiben geschuetzt |
-| Admin-Tool-Pruefung | Domain-Scan erkennt begrenzt Adminer/TinyFileManager-Kandidaten und zeigt sie getrennt von Malware | Namens-/Quelltextmarker sind heuristisch und keine vollstaendige Tool-Datenbank; keine automatische Aenderung |
+| Aenderungsprotokoll | Schreibende Manager-Aktionen mit Plesk-Akteur, hashverkettetem Journal, Konfigurations-Fingerprints, Backup-IDs und JSON-Export | Root-privates lokales Journal; kein automatischer externer Log-Sink; maximal 10 MiB, danach werden Schreibaktionen bis zur Archivierung abgelehnt |
+| Admin-Tool-Pruefung | Domain-Scan erkennt begrenzt Adminer, TinyFileManager, phpMiniAdmin, phpLiteAdmin und phpMyAdmin per Pfad-/Quelltextmarker; Hinweise bleiben getrennt von Malware | Heuristik, keine vollstaendige Tool-Datenbank; keine automatische Aenderung |
 | Cloud-Reputation | Manuelle AbuseIPDB-Abfrage, Schema-Pruefung und Stunden-Cache | Eigener API-Key und Zustimmung; keine automatischen Meldungen/Sperren |
 | Malware-Ignore-Listen | SHA-256-Ausnahmen je Domain und domainuebergreifende globale Hash-Liste; Dateien werden weiter gescannt und angezeigt | Globale Ausnahmen unterdruecken Warnungen/Reparaturen auf allen Domains und muessen fuer jeden Inhalt bewusst geprueft werden |
 | Bot-Challenges | Cloudflare Turnstile auf ausgewaehlten PHP-Anmeldepfaden | Eigene Keys, HTTPS, PHP-cURL fuer den Domain-Handler, freie auto_prepend_file-Konfiguration |
@@ -41,6 +42,7 @@ Open-Source-Sicherheitszentrale fuer Plesk Obsidian **18.0.55 oder neuer** auf L
 | WordPress-Core | Manuelle WordPress.org-Pruefsummenverifikation via WP-CLI und HTTPS | Root-eigene WP-CLI-Binary und ausgehendes HTTPS; keine Plugins, Themes oder automatische Reparatur |
 | WordPress.org-Plugins | Manuelle Pruefung mit WP-CLI, nicht abgedeckte Plugins werden als uebersprungen aufgefuehrt | Nur Plugins mit WordPress.org-Pruefsummen; kommerzielle/eigene Plugins bleiben ungeprueft; keine Reparatur |
 | WordPress.org-Themes | Read-only Dateivergleich mit HTTPS-Archiv der exakt installierten Version; Abweichungen als Incident | Nur passende WordPress.org-Versionen; keine signierte Herstellerpruefsumme, eigene/kommerzielle Themes ungeprueft, keine Reparatur |
+| Joomla-Core | Read-only SHA-256-Teilpruefung von PHP-, JavaScript- und INI-Dateien gegen versionierte Akeeba-Panopticon-Listen aus offiziellen Joomla-Paketen | Drittanbieterquelle ueber HTTPS, nicht signiert und nicht alle Dateien; keine Reparatur; Magento-Pruefsummen fehlen |
 | CMS-Datenbank | WordPress-SQL-Heuristik; optionaler WordPress-Export via WP-CLI und statisch ausgelesene Joomla-/Magento-Konfiguration mit `mysqldump`; alle Exporte direkt per Pipe zu lokalen ClamAV-Signaturen | WP-CLI fuer WordPress; `mysqldump`/`mariadb-dump` fuer Joomla/Magento; nur statische PHP-Konfiguration und MySQL/MariaDB; keine Herstellersignaturen, Exportgrenze 512 MiB, keine Dumps gespeichert, Bereinigung oder Aenderungen |
 | GitHub-Updater | Oeffentliche Releases pruefen und nach Admin-Klick installieren | Passendes ZIP und GitHub-SHA-256 erforderlich; keine stillen Updates |
 
@@ -58,9 +60,9 @@ Das installierbare ZIP liegt im [GitHub-Release](https://github.com/Wintergecko/
 
 ```bash
 # Neuinstallation
-plesk bin extension -i /root/guardian-lite-0.28.55.zip
+plesk bin extension -i /root/guardian-lite-0.28.60.zip
 # Vorhandene Installation aktualisieren
-plesk bin extension -g /root/guardian-lite-0.28.55.zip
+plesk bin extension -g /root/guardian-lite-0.28.60.zip
 # Installierte Erweiterungen anzeigen
 plesk bin extension -l
 ```
@@ -87,7 +89,7 @@ php tests/php_scan_controller_smoke.php
 php tests/plesk_updater_smoke.php
 php tests/php_management_smoke.php
 sudo python3 -m unittest discover -s tests -v
-python3 tools/build_release.py --tag v0.28.55
+python3 tools/build_release.py --tag v0.28.60
 ```
 
 Die Linux-CI prueft Python 3.11/3.12/3.13 auf Ubuntu 22.04/24.04, PHP-Controller und Templates, lokale PHP-HTTP-Requests und echte ModSecurity-HTTP-Limits. Ein gesonderter nativer Buildtest kompiliert Snuffleupagus und prueft Simulation, Blockieren und Rollback mit System-PHP in einer isolierten VM. Das ist kein Nachweis fuer produktive Plesk-FPM-Requests.

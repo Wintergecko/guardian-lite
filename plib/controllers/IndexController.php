@@ -3,7 +3,7 @@
 class IndexController extends pm_Controller_Action
 {
     protected $_accessLevel = 'admin';
-    private const GUARDIAN_VERSION = '0.28.55';
+    private const GUARDIAN_VERSION = '0.28.60';
     private const LAST_MALWARE_ACTION_KEY = 'guardian_malware_last_action_v1';
     private const DEFAULT_UPDATE_REPO = 'Wintergecko/guardian-lite';
     private const LAST_UPDATE_KEY = 'guardian_update_last_check_v1';
@@ -14,7 +14,7 @@ class IndexController extends pm_Controller_Action
         if (!pm_Session::getClient()->isAdmin() || pm_Session::isImpersonated()) {
             throw new pm_Exception('Nur direkte Plesk-Administrator-Sitzungen sind erlaubt.');
         }
-        $this->view->pageTitle = 'Sentinel Security | Sicherheitszentrale';
+        $this->view->pageTitle = 'Sentinel Security';
     }
 
     private function csrfToken()
@@ -107,6 +107,14 @@ class IndexController extends pm_Controller_Action
     private function manager($request = null)
     {
         // Plesk >= 18.0.55 supports stdin; API secrets never enter process arguments.
+        if (is_array($request)) {
+            try {
+                $actor = pm_Session::getClient()->getProperty('login');
+                $request['actor'] = is_string($actor) ? $actor : 'plesk-admin';
+            } catch (\Throwable $ignored) {
+                $request['actor'] = 'plesk-admin';
+            }
+        }
         $stdin = $request === null ? '' : json_encode($request, JSON_INVALID_UTF8_SUBSTITUTE);
         if (!is_string($stdin) || strlen($stdin) > 16384) {
             throw new RuntimeException('Verwaltungsanfrage ungueltig oder zu gross.');
@@ -129,7 +137,7 @@ class IndexController extends pm_Controller_Action
                     'waf-set', 'waf-engine', 'waf-restore', 'cloud-save', 'reputation', 'ignore-add', 'ignore-remove',
                     'global-ignore-add', 'global-ignore-remove', 'baseline-create', 'baseline-delete',
                     'repair-set', 'repair', 'repair-rollback', 'bots-set', 'diagnostics', 'cron-audit',
-                    'wp-checksum-audit', 'wp-plugin-checksum-audit', 'wp-db-scan', 'wp-db-clamav-scan', 'cms-db-clamav-scan',
+                    'wp-checksum-audit', 'wp-plugin-checksum-audit', 'joomla-checksum-audit', 'wp-db-scan', 'wp-db-clamav-scan', 'cms-db-clamav-scan',
                     'backup-delete', 'retention-preview', 'retention-prune'];
         $allowed = array_merge($allowed, ['wp-theme-checksum-audit', 'crs-stage', 'crs-activate', 'crs-rollback',
                                           'job-delete', 'jobs-delete-finished']);
@@ -137,7 +145,7 @@ class IndexController extends pm_Controller_Action
             throw new pm_Exception('Unbekannte Verwaltungsaktion.');
         }
         $request = ['action' => $operation];
-        foreach (['domain', 'version', 'mode', 'sha256', 'backup', 'baseline_id', 'jobid', 'ip', 'scope',
+        foreach (['domain', 'version', 'mode', 'profile', 'sha256', 'backup', 'baseline_id', 'jobid', 'ip', 'scope',
                   'abuseipdb_key', 'turnstile_sitekey', 'turnstile_secret'] as $key) {
             $value = $post->getPost($key, '');
             if (!is_string($value) || strlen($value) > 254) {
@@ -188,6 +196,21 @@ class IndexController extends pm_Controller_Action
             ->setHeader('Content-Disposition', 'attachment; filename="guardian-diagnostics.json"', true)
             ->setHeader('Cache-Control', 'no-store', true)
             ->setBody(json_encode($data['diagnostics'] ?? [], JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    public function managementAuditExportAction()
+    {
+        $data = $this->manager(['action' => 'audit-export']);
+        $audit = $data['result'] ?? [];
+        if (!is_array($audit) || empty($audit['ok']) || !is_array($audit['entries'] ?? null)) {
+            throw new pm_Exception('Audit-Protokoll kann nicht verifiziert exportiert werden.');
+        }
+        $this->_helper->viewRenderer->setNoRender();
+        $this->_helper->layout->disableLayout();
+        $this->getResponse()->setHeader('Content-Type', 'application/json; charset=UTF-8', true)
+            ->setHeader('Content-Disposition', 'attachment; filename="guardian-config-audit.json"', true)
+            ->setHeader('Cache-Control', 'no-store', true)
+            ->setBody(json_encode($audit, JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE));
     }
 
     private function updateRepository()
