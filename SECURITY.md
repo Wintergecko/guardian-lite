@@ -1,4 +1,11 @@
-# Guardian Lite v0.28.68 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.69 – Sicherheitsmodell und Grenzen
+
+## 0.28.69 – Scan-Ressourcenprofile und Warteschlange
+
+- Jedes ClamAV-Profil setzt vor dem Scannerstart eine CPU-Zeitgrenze, Wandzeit-Timeout, Nice-Prioritaet sowie feste ClamAV-Grenzen fuer Dateigroesse, Scanmenge, Dateianzahl und Rekursion. \`--max-scantime\` wird nicht verwendet: ClamAV kann eine zeitlimitierte Datei damit als sauber ueberspringen, ohne ein \`Heuristics.Limits.Exceeded\` auszugeben. CPU- und Wandzeit beenden stattdessen den gesamten Scan; diese Abbrueche werden als teilweise geprueft erfasst. Die Profile bilden kein hartes Prozess-RAM- oder serverweites Speicherkontingent.
+- ClamAV-Grenztreffer werden als `limit_exceeded` ohne Dateifingerprint gespeichert. Sie gelten nicht als Malware, erzeugen keine Quarantaene-/Reparaturaktion und verhindern einen sauberen Abschluss. Zeitueberschreitungen, Scannerwarnungen und abgeschnittene Protokolle ergeben ebenfalls den Status `partial`.
+- Die Warteschlangensteuerung liegt root-privat unter `/var/lib/guardian-lite/` und akzeptiert nur das boolesche Pausenschema. Fehlende Steuerdatei bedeutet Normalbetrieb; unsichere, unlesbare oder beschaedigte Dateien pausieren fail-closed. Die Umschaltung nutzt dieselbe Sperre wie Dispatch; ein bereits gestarteter Scan wird nicht beendet.
+- Profilwahl und Warteschlangensteuerung erfordern direkten Plesk-Adminzugriff, POST und CSRF. Der privilegierte Helper akzeptiert nur feste Profilnamen und Queue-Aktionen.
 
 ## 0.28.68 – Globale Scanauftraege
 

@@ -3,8 +3,9 @@
 class IndexController extends pm_Controller_Action
 {
     protected $_accessLevel = 'admin';
-    private const GUARDIAN_VERSION = '0.28.68';
+    private const GUARDIAN_VERSION = '0.28.69';
     private const MAX_GLOBAL_SCAN_DOMAINS = 100;
+    private const SCAN_PROFILES = ['standard', 'low-impact'];
     private const LAST_MALWARE_ACTION_KEY = 'guardian_malware_last_action_v1';
     private const DEFAULT_UPDATE_REPO = 'Wintergecko/guardian-lite';
     private const LAST_UPDATE_KEY = 'guardian_update_last_check_v1';
@@ -497,7 +498,8 @@ class IndexController extends pm_Controller_Action
             $result = $this->helper($args, $stdin);
             if ($operation === 'scan') {
                 if (!preg_match('/^[a-f0-9]{32}$/', (string)($result['id'] ?? ''))
-                    || !in_array($result['status'] ?? '', ['queued', 'running'], true)) {
+                    || !in_array($result['status'] ?? '', ['queued', 'running'], true)
+                    || ($result['requested_scan_profile'] ?? '') !== ($args[2] ?? '')) {
                     throw new RuntimeException('Scan-Auftrag konnte nicht bestaetigt werden.');
                 }
                 $message = ($result['status'] === 'queued')
@@ -505,9 +507,12 @@ class IndexController extends pm_Controller_Action
                     : 'Malware-Scan fuer ' . $domain . ' wurde gestartet.';
             }
             if ($operation === 'scan-bulk') {
-                $expectedDomains = json_decode($stdin, true);
+                $scanRequest = json_decode($stdin, true);
+                $expectedDomains = is_array($scanRequest) ? ($scanRequest['domains'] ?? null) : null;
+                $expectedProfile = is_array($scanRequest) ? ($scanRequest['profile'] ?? null) : null;
                 $jobs = $result['jobs'] ?? null;
-                if (!is_array($expectedDomains) || !is_array($jobs) ||
+                if (!is_array($expectedDomains) || !in_array($expectedProfile, self::SCAN_PROFILES, true) ||
+                    ($result['scan_profile'] ?? '') !== $expectedProfile || !is_array($jobs) ||
                     count($expectedDomains) < 1 || count($expectedDomains) > self::MAX_GLOBAL_SCAN_DOMAINS ||
                     (int)($result['requested'] ?? -1) !== count($expectedDomains) || count($jobs) !== count($expectedDomains)) {
                     throw new RuntimeException('Globaler Scanauftrag konnte nicht bestaetigt werden.');
@@ -567,17 +572,25 @@ class IndexController extends pm_Controller_Action
     {
         $this->verifyPost();
         $domain = (string)$this->getRequest()->getPost('domain', '');
+        $profile = (string)$this->getRequest()->getPost('profile', 'standard');
         if (!$this->isDomainKnown($domain)) {
             throw new pm_Exception('Unbekannte Domain.');
         }
+        if (!in_array($profile, self::SCAN_PROFILES, true)) {
+            throw new pm_Exception('Ungueltiges Malware-Scan-Ressourcenprofil.');
+        }
         pm_Settings::set('guardian_scan_selected_domain', $domain);
-        $this->finishMalwareAction('scan', $domain, ['scan-start', $domain], 'Malware-Scan fuer ' . $domain . ' gestartet.');
+        $this->finishMalwareAction('scan', $domain, ['scan-start', $domain, $profile], 'Malware-Scan fuer ' . $domain . ' gestartet.');
     }
 
     public function scanBulkAction()
     {
         $this->verifyPost();
         $available = $this->hostedDomainNames();
+        $profile = (string)$this->getRequest()->getPost('profile', 'standard');
+        if (!in_array($profile, self::SCAN_PROFILES, true)) {
+            throw new pm_Exception('Ungueltiges Malware-Scan-Ressourcenprofil.');
+        }
         $allDomains = (string)$this->getRequest()->getPost('all_domains', '') === '1';
         $selected = $this->getRequest()->getPost('domains', []);
         if ($allDomains) {
@@ -597,12 +610,35 @@ class IndexController extends pm_Controller_Action
         if (!$domains || count($domains) > self::MAX_GLOBAL_SCAN_DOMAINS) {
             throw new pm_Exception('Ein globaler Scan-Auftrag umfasst maximal ' . self::MAX_GLOBAL_SCAN_DOMAINS . ' gehostete Domains.');
         }
-        $stdin = json_encode($domains, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        $stdin = json_encode(['domains' => $domains, 'profile' => $profile], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         if (!is_string($stdin)) {
             throw new pm_Exception('Domain-Auswahl fuer Scan-Auftrag kann nicht verarbeitet werden.');
         }
         $this->finishMalwareAction('scan-bulk', count($domains) . ' Domains', ['scan-start-many'],
             'Globaler Scanauftrag wurde vorbereitet.', $stdin);
+    }
+
+    public function scanQueueControlAction()
+    {
+        $this->verifyPost();
+        $mode = (string)$this->getRequest()->getPost('mode', '');
+        if (!in_array($mode, ['pause', 'resume'], true)) {
+            throw new pm_Exception('Ungueltige Warteschlangenaktion.');
+        }
+        try {
+            $paused = $mode === 'pause';
+            $result = $this->helper(['scan-queue-' . $mode]);
+            $queue = $result['queue'] ?? null;
+            if (($result['paused'] ?? null) !== $paused || !is_array($queue) || ($queue['paused'] ?? null) !== $paused) {
+                throw new RuntimeException('Status der Scan-Warteschlange konnte nicht bestaetigt werden.');
+            }
+            $this->_status->addMessage('info', $paused
+                ? 'Warteschlange pausiert. Der laufende Scan wird noch abgeschlossen.'
+                : 'Warteschlange fortgesetzt. Ausstehende Scans werden wieder gestartet.');
+        } catch (Exception $e) {
+            $this->_status->addMessage('error', $e->getMessage());
+        }
+        $this->redirectToMalware();
     }
 
     public function scheduleAction()

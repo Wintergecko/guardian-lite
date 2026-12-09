@@ -1,4 +1,4 @@
-# Sentinel Security: Liefer- und Pruefstatus 0.28.68
+# Sentinel Security: Liefer- und Pruefstatus 0.28.69
 
 Stand: 9. Dezember 2026. Dieses Paket ist ein Entwicklungsstand der vorhandenen
 Plesk-Erweiterung `guardian-lite`. Der gesamte Entwicklungsauftrag mit zwoelf
@@ -9,11 +9,20 @@ auf Ubuntu 24.04 oder Debian mit Plesk wurde in dieser Sitzung nicht nachgewiese
 
 [ARCHITEKTUR.md](ARCHITEKTUR.md) dokumentiert die Komponenten,
 Vertrauensgrenzen und alle zwoelf Module mit konkreten Luecken. Die
-Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.68
+Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.69
 aktualisiert.
 Die Erweiterung nutzt weiterhin denselben Plesk-Controller, dieselbe Extension-ID,
 dieselben Datenverzeichnisse sowie die vorhandenen React-/TypeScript- und
 serverseitigen Ansichten. Dieses Update fuehrt keine Datenmigration durch.
+
+## In 0.28.69 ergaenzt
+
+- Standard- und Niedrige-Last-Ressourcenprofile fuer Malware-Scans mit sichtbaren CPU-, Wandzeit-, Dateigroessen-, Gesamtmengen-, Dateianzahl- und Rekursionslimits; Zeitabbrueche kennzeichnen den Scan als unvollstaendig.
+- Root-private, fail-closed Warteschlangensteuerung zum Pausieren/Fortsetzen; aktive Scans werden nicht beendet, aufgenommene Jobs bleiben FIFO eingereiht.
+- ClamAV-Limitmeldungen und unvollstaendige Scans werden getrennt von Malwarefunden als `partial` angezeigt und nicht als sauber bewertet.
+- Isolierte Linux-Gesamtsuite auf Debian 13 / Plesk: 260 Tests in 37,3 Sekunden, 0 Fehler, 1 uebersprungen; drei PHP-Smoke-Tests, PHP-Syntaxpruefungen und TypeScript-/Vite-Produktionsbuild bestanden.
+- Das v0.28.69-Paket wurde mit dem Release-Builder gebaut; der SHA-256-Abgleich beim Upload auf `server.gz590.eu` stimmte ueberein. Plesk Obsidian 18.0.82 / Debian 13 meldet nach Installation v0.28.69 in der installierten `meta.xml`.
+- Die ModSecurity-Liveabfrage meldete `[waf-rule-engine] on`; Installation und Pruefung haben keine Firewallregeln, Scanauftraege oder Dienstkonfigurationen geaendert. Der offene Edge-Tab zeigte waehrend der Sichtpruefung nur `fail2ban.log`; eine visuelle Abnahme der Guardian-Seite steht daher noch aus.
 
 ## In 0.28.68 ergaenzt
 
@@ -412,9 +421,9 @@ Die bestehenden Teilfunktionen bleiben erhalten. Offen bleiben insbesondere:
    `/var/lib/guardian-lite/` sichern. Das Entwicklungs-ZIP nicht als bereits
    produktionsgeprueft behandeln.
 2. Die SHA-256-Datei zusammen mit dem ZIP auf den Testserver uebertragen und dort
-   mit `sha256sum -c guardian-lite-0.28.68.zip.sha256` pruefen.
-3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.68.zip`.
-   Update: `plesk bin extension -g /root/guardian-lite-0.28.68.zip`.
+   mit `sha256sum -c guardian-lite-0.28.69.zip.sha256` pruefen.
+3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.69.zip`.
+   Update: `plesk bin extension -g /root/guardian-lite-0.28.69.zip`.
 4. Als direkt angemeldeter Plesk-Administrator oeffnen, Diagnose ausfuehren und
    vorhandene Routen, Einstellungen, Scans und Wiederherstellungsdaten pruefen.
 5. Firewall-Apply/Confirm/Rollback ausschliesslich auf einem isolierten

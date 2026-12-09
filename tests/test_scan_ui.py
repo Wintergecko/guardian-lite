@@ -93,9 +93,31 @@ class ScanUiTests(unittest.TestCase):
         self.assertIn('MAX_GLOBAL_SCAN_DOMAINS = 100', controller)
         self.assertIn("['scan-start-many']", controller)
         self.assertIn('callSbin(\'guardian-helper\', $args, pm_ApiCli::RESULT_FULL, [], $stdin)', controller)
-        self.assertIn('def enqueue_scans(domains, trigger):', helper)
+        self.assertIn('scan_profile', helper)
+        self.assertIn("def enqueue_scans(domains, trigger, profile='standard'):", helper)
         self.assertIn('write_json(ROOT / \'scan-queue.json\', {\'jobs\': ids})', helper)
         self.assertIn("'global-manual'", helper)
+
+    def test_scan_resource_profiles_queue_pause_and_partial_results_are_visible(self):
+        view = (ROOT / 'plib/views/scripts/index/index.phtml').read_text()
+        controller = (ROOT / 'plib/controllers/IndexController.php').read_text()
+        helper = (ROOT / 'sbin/guardian-helper').read_text()
+        management = (ROOT / 'plib/views/scripts/index/management.phtml').read_text()
+        self.assertIn('id="guardian-scan-profile"', view)
+        self.assertIn('id="guardian-global-scan-profile"', view)
+        self.assertIn('Nice 10', view)
+        self.assertIn('CPU 30 min', view)
+        self.assertIn('Nice 19', view)
+        self.assertIn('CPU 15 min', view)
+        self.assertIn('kein globales RAM-Limit', view)
+        self.assertIn("getActionUrl('index', 'scan-queue-control')", view)
+        self.assertIn('Der laufende Scan wird noch abgeschlossen', controller)
+        self.assertIn("public function scanQueueControlAction()", controller)
+        self.assertIn("'scan-queue-pause'", helper)
+        self.assertIn("'scan-queue-resume'", helper)
+        self.assertIn("'partial' => ['Teilweise geprueft', 'is-warn']", management)
+        self.assertIn('Ressourcenlimit ueberschritten; keine Malware-Einstufung', view)
+        self.assertIn("in_array($finding['state'], ['found', 'quarantined'], true)", view)
 
     def test_native_selection_is_readable(self):
         view = (ROOT / 'plib/views/scripts/index/index.phtml').read_text()
@@ -227,6 +249,6 @@ class ScanUiTests(unittest.TestCase):
 
     def test_versions(self):
         version = ET.parse(ROOT / 'meta.xml').getroot().findtext('version')
-        self.assertEqual(version, '0.28.68')
+        self.assertEqual(version, '0.28.69')
         for file in ('plib/controllers/IndexController.php', 'plib/views/scripts/index/index.phtml'):
             self.assertIn(version, (ROOT / file).read_text())

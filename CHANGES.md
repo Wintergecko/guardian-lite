@@ -1,3 +1,11 @@
+## 0.28.69 – Malware-Scan-Ressourcenprofile und Queue-Kontrolle
+
+- Fuehrt Standard- und Niedrige-Last-Profile mit dokumentierten CPU-, Laufzeit-, Dateigroessen-, Scanmengen-, Datei- und Rekursionsgrenzen ein; ein serverweites RAM-Limit ist nicht enthalten.
+- Ermoeglicht das Pausieren und Fortsetzen der root-privaten FIFO-Warteschlange. Ein laufender Scan wird nicht beendet; neue und geplante Auftraege bleiben eingereiht.
+- ClamAV-Grenzwerttreffer und unvollstaendige/laengere Scans werden als teilweise geprueft angezeigt. Grenzwerttreffer gelten nicht als Malware und lassen sich nicht quarantainisieren; ein Teilergebnis wird nie als sauber ausgegeben.
+- Vermeidet ClamAV max-scantime, weil diese Option eine zeitlimitierte Datei als sauber ueberspringen kann; CPU- und Wandzeitabbrueche werden stattdessen als Teilscan ausgewiesen.
+- Synchronisiert Erweiterungs-, UI-Paket-, Cache-, Dokumentations- und Release-Version auf 0.28.69.
+
 ## 0.28.68 – Gezielte globale Scanauftraege
 
 - Ermoeglicht manuelle Scanauftraege fuer mehrere ausgewaehlte Plesk-Domains oder alle gehosteten Domains.

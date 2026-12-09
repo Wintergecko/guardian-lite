@@ -1,6 +1,6 @@
 # Sentinel Security – Architektur und Bestandsaufnahme
 
-Stand: Version 0.28.68. Dieses Dokument beschreibt die vorhandene Erweiterung, keine Soll-Implementierung. Die Funktionsangaben sind auf Quellcode, Tests und die dokumentierten Systemvoraussetzungen begrenzt.
+Stand: Version 0.28.69. Dieses Dokument beschreibt die vorhandene Erweiterung, keine Soll-Implementierung. Die Funktionsangaben sind auf Quellcode, Tests und die dokumentierten Systemvoraussetzungen begrenzt.
 
 ## Architektur
 
@@ -46,7 +46,7 @@ Plesk Obsidian (Administrator)
 
 „Teilweise“ bedeutet, dass es eine echte Funktion gibt, aber nicht der vollständige im Auftrag beschriebene Umfang. Nicht vorhandene Funktionen werden nicht als verfügbar dargestellt.
 
-| # | Angefordertes Modul | Stand 0.28.68 | Verifiziert vorhandener Umfang | Wesentliche Luecken |
+| # | Angefordertes Modul | Stand 0.28.69 | Verifiziert vorhandener Umfang | Wesentliche Luecken |
 |---|---|---|---|---|
 | 1 | Security Dashboard | Teilweise | Reale Fail2Ban-, Firewall-, Ereignis- und WAF-Statusdaten; Schutzkennzahlen und IP-Karte, wenn lokale Datenbank und Abhängigkeit vorhanden sind | Dauerhafte, umfassende Statistikhistorie und zusätzliche Datenquellen |
 | 2 | Fail2Ban Manager | Teilweise | Status, aktive Jails, begrenzte Jail-Parameter und globale `[DEFAULT]`-Werte, manuelles Sperren/Freigeben; eigene Override-Datei, Backup, Konfigurationstest, Laufzeitprüfung und Rollback | Erstellen von Jails/Filtern/Aktionen und getestete Plesk-spezifische Jail-Vorlagen |
@@ -55,7 +55,7 @@ Plesk Obsidian (Administrator)
 | 5 | Security Event Viewer | Teilweise | WAF-/Incident-Daten, Filter, jüngste Ereignisse und JSON-Export; lokale E-Mail-Warnungen für Malwareereignisse | Konfigurierbare Ereignisregeln, umfassender Live-Log-Stream und persistente, unbegrenzte Ereignishistorie |
 | 6 | Attack Analytics | Teilweise | Begrenzte 24h-/7d-/30d-Auswertungen über vorhandene Incidents und WAF-Ereignisse | Dauerhafte Aggregation, feinere Zeitreihen, angreifer-/dienstbezogene Langzeitanalysen und Export historischer Kennzahlen |
 | 7 | GeoIP Security | Teilweise | Lokale IP-Länderauflösung und Karte für begrenzte aktive/aktuelle Sperr-IP-Daten bei installierter DB-IP-Lite-Datei und `python3-maxminddb` | Länderregeln, GeoIP-Statistiken über Zeit, Ausnahmen und belastbare Verifikation regionaler Firewall-Regelpriorität |
-| 8 | Automation Engine | Teilweise | Geplante/serielle Scans, gezielte atomare Mehrfach-/Alle-Domain-Scanauftraege bis 100 Ziele, Dateiwache und ausdruecklich aktivierbare Baseline-Reparatur; begrenzte Regelablaeufe | Sichtbare Scan-Ressourcenprofile, Sicherheitsprofile, wiederkehrende Angreiferregeln, allgemeine Zeitplaene und nachvollziehbare Freigabe-/Abschaltmechanismen |
+| 8 | Automation Engine | Teilweise | Geplante/serielle Scans, gezielte Mehrfach-/Alle-Domain-Scanauftraege bis 100 Ziele, Standard-/Niedrige-Last-Budgets, pausierbare Scanwarteschlange, sichtbarer Teilstatus; Dateiwache und ausdruecklich aktivierbare Baseline-Reparatur | Systemweite RAM-Grenze, Sicherheitsprofile, wiederkehrende Angreiferregeln, allgemeine Zeitplaene und nachvollziehbare Freigabe-/Abschaltmechanismen |
 | 9 | Notification Center | Teilweise | Gedrosselte Malware-E-Mail-Outbox mit begrenzten Wiederholungen und manuellem Retry | Telegram, Discord, sichere Webhooks, Ereignisfilter, Test-/Zustellstatus und konfigurierbare Regeln |
 | 10 | Backup Manager | Teilweise | Begrenzte PHP-/WAF-/Fail2Ban-Backups, Baselines, Speicheranzeige, Aufbewahrungsvorschau und ausgewählte Rollbacks | Einheitliche Konfigurationsversionierung, Export/Import, umfassendere sichere Wiederherstellung und automatische Aufbewahrungsregeln |
 | 11 | System Diagnostics | Teilweise | Sanitisiertes Diagnose-JSON, Dienst-/Abhängigkeitsstatus und optionale kurzlebige HTTPS-PHP-Probe | Vollständige Berechtigungs- und Backendadapter-Testmatrix über unterstützte Plesk-/OS-Varianten |
