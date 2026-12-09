@@ -3,7 +3,7 @@
 class IndexController extends pm_Controller_Action
 {
     protected $_accessLevel = 'admin';
-    private const GUARDIAN_VERSION = '0.28.66';
+    private const GUARDIAN_VERSION = '0.28.67';
     private const LAST_MALWARE_ACTION_KEY = 'guardian_malware_last_action_v1';
     private const DEFAULT_UPDATE_REPO = 'Wintergecko/guardian-lite';
     private const LAST_UPDATE_KEY = 'guardian_update_last_check_v1';
@@ -491,7 +491,9 @@ class IndexController extends pm_Controller_Action
                 // Do not claim success if the helper acknowledged a different domain/state.
                 $expected = $args[2] === 'on';
                 if (($result['domain'] ?? '') !== $domain
-                    || !isset($result['enabled']) || (bool)$result['enabled'] !== $expected) {
+                    || !isset($result['enabled']) || (bool)$result['enabled'] !== $expected
+                    || !isset($result['interval_hours'])
+                    || (int)$result['interval_hours'] !== (int)$args[3]) {
                     throw new RuntimeException('Scan-Planung konnte nicht bestaetigt werden.');
                 }
             }
@@ -532,11 +534,17 @@ class IndexController extends pm_Controller_Action
         $this->verifyPost();
         $domain = (string)$this->getRequest()->getPost('domain', '');
         $mode = (string)$this->getRequest()->getPost('mode', '');
-        if (!$this->isDomainKnown($domain) || !in_array($mode, ['on', 'off'], true)) {
+        $interval = (string)$this->getRequest()->getPost('interval_hours', '24');
+        if (!$this->isDomainKnown($domain) || !in_array($mode, ['on', 'off'], true)
+            || !in_array($interval, ['24', '168', '720'], true)) {
             throw new pm_Exception('Ungueltige Scan-Planung.');
         }
         pm_Settings::set('guardian_scan_selected_domain', $domain);
-        $this->finishMalwareAction('schedule', $domain, ['schedule-set', $domain, $mode], 'Scan-Planung fuer ' . $domain . ' ' . ($mode === 'on' ? 'aktiviert.' : 'deaktiviert.'));
+        $intervalLabels = ['24' => 'taeglich', '168' => 'woechentlich', '720' => 'alle 30 Tage'];
+        $message = 'Scan-Planung fuer ' . $domain . ' ' . ($mode === 'on'
+            ? 'gesetzt (' . $intervalLabels[$interval] . ').' : 'deaktiviert.');
+        $this->finishMalwareAction('schedule', $domain,
+            ['schedule-set', $domain, $mode, $interval], $message);
     }
 
     public function quarantineAction()

@@ -92,13 +92,13 @@ $action = static function ($name) use ($esc) {
     return $esc(pm_Context::getBaseUrl() . 'index/' . $name);
 };
 ?>
-<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>css/guardian.css?v=0.28.66" />
-<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>sentinel/sentinel.css?v=0.28.66" />
+<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>css/guardian.css?v=0.28.67" />
+<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>sentinel/sentinel.css?v=0.28.67" />
 <div class="guardian">
   <header class="guardian-hero">
     <div>
       <div class="guardian-kicker">LINUX VPS · PLESK OBSIDIAN</div>
-      <h1>Sentinel Security <span>v0.28.66</span></h1>
+      <h1>Sentinel Security <span>v0.28.67</span></h1>
       <p>Sicherheitsverwaltung für Plesk Obsidian</p>
     </div>
     <span class="guardian-tag">Administratorbereich</span>
@@ -377,16 +377,30 @@ $action = static function ($name) use ($esc) {
         <?php if (empty($clam['installed'])): ?><p class="guardian-alert">ClamAV ist nicht installiert. Du kannst Domains auswaehlen, aber erst nach Installation von ClamAV scannen.</p><?php endif; ?>
       </form>
       <h3>Automatische Scans</h3>
-      <p class="guardian-small">Opt-in pro Domain. Der Plesk-Scheduler prueft stuendlich auf faellige Domains und reiht sie FIFO ein (mindestens 24 Stunden Abstand je Domain). Guardian fuehrt nie parallele Vollscans aus; maximal 100 Auftraege koennen warten.</p>
+      <p class="guardian-small">Opt-in und Intervall pro Domain: taeglich, woechentlich oder alle 30 Tage. Der Plesk-Scheduler prueft stuendlich und reiht faellige Scans FIFO ein; der Start kann dadurch bis zu eine Stunde spaeter erfolgen. Guardian fuehrt nie parallele Vollscans aus; maximal 100 Auftraege koennen warten.</p>
       <?php if (empty($this->domains)): ?><p>Keine Standard-Plesk-Domains gefunden.</p><?php endif; ?>
       <div class="guardian-scroll"><table><thead><tr><th>Domain</th><th>Automatisch</th><th>Aktion</th></tr></thead><tbody>
-        <?php foreach ($this->domains as $domain): $on = isset($schedules[$domain]); ?>
-          <tr><td><?= $esc($domain) ?></td><td><?= $on ? 'Aktiv' : 'Aus' ?></td><td>
-            <form class="guardian-schedule-form" method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'schedule')) ?>">
+        <?php foreach ($this->domains as $domain):
+          $on = isset($schedules[$domain]);
+          $interval = (int)($schedules[$domain]['interval_hours'] ?? 24);
+          if (!in_array($interval, [24, 168, 720], true)) { $interval = 24; }
+          $intervalLabels = [24 => 'taeglich', 168 => 'woechentlich', 720 => 'alle 30 Tage'];
+        ?>
+          <tr><td><?= $esc($domain) ?></td><td><?= $on ? 'Aktiv · ' . $intervalLabels[$interval] : 'Aus' ?></td><td>
+            <form class="guardian-formline guardian-schedule-form" method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'schedule')) ?>">
               <input type="hidden" name="csrf" value="<?= $esc($this->csrf) ?>" />
               <input type="hidden" name="domain" value="<?= $esc($domain) ?>" />
-              <input type="hidden" name="mode" value="<?= $on ? 'off' : 'on' ?>" />
-              <button type="submit" class="guardian-small-button"><?= $on ? 'Deaktivieren' : 'Aktivieren' ?></button>
+              <select name="interval_hours" aria-label="Scanintervall fuer <?= $esc($domain) ?>">
+                <option value="24" <?= $interval === 24 ? 'selected' : '' ?>>Taeglich</option>
+                <option value="168" <?= $interval === 168 ? 'selected' : '' ?>>Woechentlich</option>
+                <option value="720" <?= $interval === 720 ? 'selected' : '' ?>>Alle 30 Tage</option>
+              </select>
+              <?php if ($on): ?>
+                <button type="submit" name="mode" value="on" class="guardian-small-button">Intervall speichern</button>
+                <button type="submit" name="mode" value="off" class="guardian-small-button">Deaktivieren</button>
+              <?php else: ?>
+                <button type="submit" name="mode" value="on" class="guardian-small-button">Aktivieren</button>
+              <?php endif; ?>
             </form>
           </td></tr>
         <?php endforeach; ?>
@@ -796,7 +810,7 @@ $action = static function ($name) use ($esc) {
     </section>
   </div>
   <section class="guardian-card guardian-lower guardian-settings-area" id="guardian-updater">
-    <h2>GitHub-Updater · v0.28.66</h2>
+    <h2>GitHub-Updater · v0.28.67</h2>
     <p>Nur oeffentliche GitHub-Releases. Ein Update wird <strong>niemals automatisch installiert</strong>.
        Die Plesk-Administration muss es bestaetigen; die SHA-256-Pruefsumme wird vor der Installation geprueft.</p>
     <p class="guardian-alert">Vor jedem Update: VPS-Snapshot erstellen und Release-Quellcode pruefen.
@@ -1016,7 +1030,7 @@ $action = static function ($name) use ($esc) {
       </section>
     </main>
   </div>
-  <script src="<?= $esc($this->baseUrl) ?>js/guardian-tabs.js?v=0.28.66" defer></script>
-  <script src="<?= $esc($this->baseUrl) ?>sentinel/sentinel.js?v=0.28.66" defer></script>
+  <script src="<?= $esc($this->baseUrl) ?>js/guardian-tabs.js?v=0.28.67" defer></script>
+  <script src="<?= $esc($this->baseUrl) ?>sentinel/sentinel.js?v=0.28.67" defer></script>
   <footer class="guardian-foot">Eigenstaendige Open-Source-Extension, nicht mit Plesk oder Drittanbieter-Schutzprodukten verbunden. PHP-Runtime- und HTTP-Rate-Limit-Policies muessen separat aktiviert werden. Keine DDoS-Garantie. Automatische Reparatur nur nach ausdruecklicher Baseline-Freigabe und Aktivierung.</footer>
 </div>

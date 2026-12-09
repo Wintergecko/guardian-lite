@@ -1,3 +1,10 @@
+## 0.28.67 – Flexible Scanintervalle je Domain
+
+- Fuehrt opt-in Scanintervalle von 24 Stunden, 7 Tagen und 30 Tagen pro gehosteter Domain ein; aktive Intervalle lassen sich speichern oder die Planung deaktivieren.
+- Der stuendliche Plesk-Scheduler beachtet das gespeicherte Intervall. Bestehende aktivierte Planungen ohne Intervall bleiben kompatibel und verwenden weiterhin 24 Stunden.
+- Begrenzte FIFO-Warteschlange und serielle Ausfuehrung bleiben erhalten; ein Scheduler-Lauf kann den Scanstart um bis zu eine Stunde verschieben.
+- Synchronisiert Erweiterungs-, UI-Paket-, Cache-, Dokumentations- und Release-Version auf 0.28.67.
+
 ## 0.28.66 – Zeitbegrenzte Plesk-Portregeln
 
 - Ergaenzt 1h/24h/7d Laufzeiten fuer Guardian-Portfreigaben und Portsperren.

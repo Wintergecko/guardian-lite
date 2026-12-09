@@ -1,4 +1,4 @@
-# Sentinel Security: Liefer- und Pruefstatus 0.28.66
+# Sentinel Security: Liefer- und Pruefstatus 0.28.67
 
 Stand: 9. Dezember 2026. Dieses Paket ist ein Entwicklungsstand der vorhandenen
 Plesk-Erweiterung `guardian-lite`. Der gesamte Entwicklungsauftrag mit zwoelf
@@ -9,11 +9,19 @@ auf Ubuntu 24.04 oder Debian mit Plesk wurde in dieser Sitzung nicht nachgewiese
 
 [ARCHITEKTUR.md](ARCHITEKTUR.md) dokumentiert die Komponenten,
 Vertrauensgrenzen und alle zwoelf Module mit konkreten Luecken. Die
-Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.66
+Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.67
 aktualisiert.
 Die Erweiterung nutzt weiterhin denselben Plesk-Controller, dieselbe Extension-ID,
 dieselben Datenverzeichnisse sowie die vorhandenen React-/TypeScript- und
 serverseitigen Ansichten. Dieses Update fuehrt keine Datenmigration durch.
+
+## In 0.28.67 ergaenzt
+
+- Scanplanung pro Domain mit festen Intervallen von 24 Stunden, 7 Tagen oder 30 Tagen; bestehende Eintraege ohne Intervall bleiben taeglich aktiv.
+- UI kann aktive Intervalle speichern und Planungen deaktivieren. Der stuendliche Plesk-Task behaelt FIFO-Queue, Queue-Grenze 100 und serielle Worker bei.
+- TypeScript-/Vite-Produktionsbuild erfolgreich. Isolierte Linux-Gesamtsuite auf Debian 13 / Plesk: 249 Tests, 0 Fehler, 1 uebersprungen; drei PHP-Smoke-Tests und alle PHP-Syntaxpruefungen bestanden.
+- Alte Tagesplanungen und Wochenintervall-Faelligkeit sind in Regressionstests abgedeckt. Das 30-Tage-Intervall und Speichern/Deaktivieren sind durch Helper-, Controller- und UI-Vertragstests geprueft.
+- Plesk-Testserver `server.gz590.eu` (Obsidian 18.0.82, Debian 13) wurde nach erfolgreichem SHA-256-Abgleich von v0.28.66 auf v0.28.67 aktualisiert; `meta.xml` bestaetigt v0.28.67. Es wurden keine Scanplanungen, Firewallregeln oder Dienstkonfigurationen geaendert.
 
 ## In 0.28.66 ergaenzt
 
@@ -393,9 +401,9 @@ Die bestehenden Teilfunktionen bleiben erhalten. Offen bleiben insbesondere:
    `/var/lib/guardian-lite/` sichern. Das Entwicklungs-ZIP nicht als bereits
    produktionsgeprueft behandeln.
 2. Die SHA-256-Datei zusammen mit dem ZIP auf den Testserver uebertragen und dort
-   mit `sha256sum -c guardian-lite-0.28.66.zip.sha256` pruefen.
-3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.66.zip`.
-   Update: `plesk bin extension -g /root/guardian-lite-0.28.66.zip`.
+   mit `sha256sum -c guardian-lite-0.28.67.zip.sha256` pruefen.
+3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.67.zip`.
+   Update: `plesk bin extension -g /root/guardian-lite-0.28.67.zip`.
 4. Als direkt angemeldeter Plesk-Administrator oeffnen, Diagnose ausfuehren und
    vorhandene Routen, Einstellungen, Scans und Wiederherstellungsdaten pruefen.
 5. Firewall-Apply/Confirm/Rollback ausschliesslich auf einem isolierten

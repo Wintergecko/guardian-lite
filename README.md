@@ -1,4 +1,4 @@
-# Guardian Lite 0.28.66 – Plesk Security (Linux)
+# Guardian Lite 0.28.67 – Plesk Security (Linux)
 
 **Entwicklungsstand:** Die zwoelf Module des Sentinel-Gesamtauftrags sind noch
 nicht vollstaendig umgesetzt. Implementierung, lokale Tests, offene Funktionen
@@ -12,7 +12,7 @@ Open-Source-Sicherheitszentrale fuer Plesk Obsidian **18.0.55 oder neuer** auf L
 | Bereich | Implementiert | Grenze / Voraussetzung |
 |---|---|---|
 | ClamAV | Manuelle/geplante Dateiscans, Berichte, Historie, exakte SHA-256-Ignore-Liste, lokaler RapidScan-Cache und optionaler gestreamter WordPress-/Joomla-/Magento-Datenbankexport-Scan | `clamscan` und aktuelle Signaturen separat installieren; Debian/Ubuntu: `apt install clamav clamav-freshclam`; Datenbankexport ist auf 512 MiB begrenzt, Cache lokal und kein Cloud-Hashdienst |
-| Scanplanung | Stuendlicher Plesk-Task; FIFO-Warteschlange bis 100 Auftraege, einzelne Scans mit niedriger CPU-Prioritaet, mindestens 24h Abstand zwischen Scanstarts je Domain | Keine parallelen Scans; Scans brauchen weiterhin ClamAV lokal |
+| Scanplanung | Opt-in pro Domain mit 24-Stunden-, 7-Tage- oder 30-Tage-Intervall; stuendlicher Plesk-Task und FIFO-Warteschlange bis 100 Auftraege; serielle Scans mit niedriger CPU-Prioritaet | Keine globalen Scanauftraege oder konfigurierbaren Ressourcenprofile; Scans brauchen weiterhin ClamAV lokal |
 | Document-Roots | Aufloesung aus Plesk-Hostingdaten, einschliesslich Zusatzdomains | Ziel muss im zugeordneten Webspace liegen und nicht root-eigen sein |
 | Quarantaene | Manuelles Verschieben verifizierter Funde und Wiederherstellen | Fingerprint-Kontrolle; kein Ueberschreiben; gleiches Dateisystem erforderlich |
 | Dateiwache | Opt-in-inotify, gezielte ClamAV-Einzeldateipruefung, sichtbarer Heartbeat/Abdeckungsstatus; Queue-Overflow baut Watches neu auf und reiht einen Vollscan ein | Maximal 5 Domains / 450 Verzeichnisse; nach mehr als 3 Ueberlaeufen je Stunde pausiert automatische Wiederherstellung; keine Ausfuehrungsblockade |
@@ -60,9 +60,9 @@ Das installierbare ZIP liegt im [GitHub-Release](https://github.com/Wintergecko/
 
 ```bash
 # Neuinstallation
-plesk bin extension -i /root/guardian-lite-0.28.66.zip
+plesk bin extension -i /root/guardian-lite-0.28.67.zip
 # Vorhandene Installation aktualisieren
-plesk bin extension -g /root/guardian-lite-0.28.66.zip
+plesk bin extension -g /root/guardian-lite-0.28.67.zip
 # Installierte Erweiterungen anzeigen
 plesk bin extension -l
 ```
@@ -89,7 +89,7 @@ php tests/php_scan_controller_smoke.php
 php tests/plesk_updater_smoke.php
 php tests/php_management_smoke.php
 sudo python3 -m unittest discover -s tests -v
-python3 tools/build_release.py --tag v0.28.66
+python3 tools/build_release.py --tag v0.28.67
 ```
 
 Die Linux-CI prueft Python 3.11/3.12/3.13 auf Ubuntu 22.04/24.04, PHP-Controller und Templates, lokale PHP-HTTP-Requests und echte ModSecurity-HTTP-Limits. Ein gesonderter nativer Buildtest kompiliert Snuffleupagus und prueft Simulation, Blockieren und Rollback mit System-PHP in einer isolierten VM. Das ist kein Nachweis fuer produktive Plesk-FPM-Requests.

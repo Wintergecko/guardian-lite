@@ -326,10 +326,51 @@ class NewFeatureTests(unittest.TestCase):
                  mock.patch.object(h, 'site_docroot', return_value=(root, os.getuid(), os.getgid())), \
                  mock.patch.object(h.os, 'geteuid', return_value=0):
                 self.assertEqual(h.schedules(), {})
-                self.assertTrue(h.schedule_set('example.com', 'on')['enabled'])
+                h.write_json(root / 'schedule.json', {'domains': {'legacy.example.com': {'enabled': True}}})
+                self.assertEqual(h.schedules()['legacy.example.com']['interval_hours'], 24)
+                configured = h.schedule_set('example.com', 'on', '168')
+                self.assertTrue(configured['enabled'])
+                self.assertEqual(configured['interval_hours'], 168)
                 self.assertIn('example.com', h.schedules())
+                self.assertEqual(h.schedules()['example.com']['interval_hours'], 168)
+                with self.assertRaises(ValueError):
+                    h.schedule_set('example.com', 'on', '48')
                 self.assertFalse(h.schedule_set('example.com', 'off')['enabled'])
                 self.assertNotIn('example.com', h.schedules())
+
+    def test_scheduler_respects_weekly_interval(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            recent = (h.datetime.datetime.now(h.datetime.timezone.utc)
+                      - h.datetime.timedelta(days=2)).isoformat()
+            history = [{'domain': 'weekly.example.com', 'trigger': 'schedule', 'started_at': recent}]
+            patches = [
+                mock.patch.object(h, 'ROOT', root),
+                mock.patch.object(h.os, 'geteuid', return_value=0),
+                mock.patch.object(h, 'prepare_dir'),
+                mock.patch.object(h, 'firewall_expiry_tick', return_value={'remaining_due': 0}),
+                mock.patch.object(h, 'alert_queue_process'),
+                mock.patch.object(h, 'dispatch_next_scan', return_value={'started': False}),
+                mock.patch.object(h, 'schedules', return_value={
+                    'weekly.example.com': {'enabled': True, 'interval_hours': 168}}),
+                mock.patch.object(h, 'watch_changes'),
+                mock.patch.object(h, 'monitor_config', return_value={}),
+                mock.patch.object(h, 'prune_reports'),
+                mock.patch.object(h, 'history', side_effect=lambda limit=30: history),
+                mock.patch.object(h, 'site_docroot'),
+                mock.patch.object(h, 'scan_start', return_value={'ok': True}),
+                mock.patch.object(h, 'queued_jobs', return_value=[]),
+                mock.patch.object(h, 'scan_queue_status', return_value={'count': 0}),
+            ]
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], \
+                 patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], \
+                 patches[12] as start, patches[13], patches[14]:
+                h.scheduled_tick()
+                start.assert_not_called()
+                history[0]['started_at'] = (h.datetime.datetime.now(h.datetime.timezone.utc)
+                                            - h.datetime.timedelta(days=8)).isoformat()
+                h.scheduled_tick()
+                start.assert_called_once_with('weekly.example.com', 'schedule')
 
     def test_manual_ban_requires_valid_jail_and_ip(self):
         state = {'banned': False}

@@ -70,6 +70,18 @@ class ScanUiTests(unittest.TestCase):
         for action in ('scan', 'schedule', 'monitor', 'alerts', 'ip', 'update-check'):
             self.assertIn("pm_Context::getActionUrl('index', '" + action + "')", view)
 
+    def test_scheduled_scans_offer_safe_per_domain_intervals(self):
+        view = (ROOT / 'plib/views/scripts/index/index.phtml').read_text()
+        controller = (ROOT / 'plib/controllers/IndexController.php').read_text()
+        helper = (ROOT / 'sbin/guardian-helper').read_text()
+        for interval in ('24', '168', '720'):
+            self.assertIn('value="' + interval + '"', view)
+            self.assertIn("'" + interval + "'", controller)
+        self.assertIn("SCAN_INTERVAL_HOURS = (24, 168, 720)", helper)
+        self.assertIn("time.time() - last < interval_hours * 3600", helper)
+        self.assertIn("'interval_hours': interval_hours", helper)
+        self.assertIn('Intervall speichern', view)
+
     def test_native_selection_is_readable(self):
         view = (ROOT / 'plib/views/scripts/index/index.phtml').read_text()
         css = (ROOT / 'htdocs/css/guardian.css').read_text()
@@ -200,6 +212,6 @@ class ScanUiTests(unittest.TestCase):
 
     def test_versions(self):
         version = ET.parse(ROOT / 'meta.xml').getroot().findtext('version')
-        self.assertEqual(version, '0.28.66')
+        self.assertEqual(version, '0.28.67')
         for file in ('plib/controllers/IndexController.php', 'plib/views/scripts/index/index.phtml'):
             self.assertIn(version, (ROOT / file).read_text())

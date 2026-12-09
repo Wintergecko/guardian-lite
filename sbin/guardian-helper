@@ -72,6 +72,7 @@ MAX_CROWDSEC_DECISIONS = 50
 MAX_HISTORY = 30
 MAX_FINDINGS = 50
 MAX_SCAN_QUEUE = 100
+SCAN_INTERVAL_HOURS = (24, 168, 720)
 MAX_ADMIN_TOOL_FILES = 5000
 MAX_ADMIN_TOOL_ENTRIES = 10000
 MAX_ADMIN_TOOL_RESULTS = 25
@@ -2680,12 +2681,28 @@ def history(limit=MAX_HISTORY):
 def schedules():
     data = read_json(ROOT / 'schedule.json', {'domains': {}})
     domains = data.get('domains', {}) if isinstance(data, dict) else {}
-    return {d: value for d, value in domains.items()
-            if valid_domain(d) and isinstance(value, dict) and value.get('enabled') is True}
+    result = {}
+    if not isinstance(domains, dict):
+        return result
+    for domain, value in domains.items():
+        if not valid_domain(domain) or not isinstance(value, dict) or value.get('enabled') is not True:
+            continue
+        interval = value.get('interval_hours', 24)
+        if type(interval) is not int or interval not in SCAN_INTERVAL_HOURS:
+            interval = 24
+        configured_at = value.get('configured_at', '')
+        if not isinstance(configured_at, str) or len(configured_at) > 64:
+            configured_at = ''
+        result[domain] = {'enabled': True, 'configured_at': configured_at,
+                          'interval_hours': interval}
+    return result
 
 
-def schedule_set(domain, state):
-    if os.geteuid() != 0 or not valid_domain(domain) or state not in ('on', 'off'):
+def schedule_set(domain, state, interval_hours=24):
+    if isinstance(interval_hours, str) and re.fullmatch(r'(?:24|168|720)', interval_hours):
+        interval_hours = int(interval_hours)
+    if (os.geteuid() != 0 or not valid_domain(domain) or state not in ('on', 'off') or
+            type(interval_hours) is not int or interval_hours not in SCAN_INTERVAL_HOURS):
         raise ValueError('Unzulaessige Planungseinstellung.')
     site_docroot(domain)
     prepare_dir()
@@ -2694,11 +2711,13 @@ def schedule_set(domain, state):
     if not isinstance(domains, dict):
         domains = {}
     if state == 'on':
-        domains[domain] = {'enabled': True, 'configured_at': utc_now()}
+        domains[domain] = {'enabled': True, 'configured_at': utc_now(),
+                           'interval_hours': interval_hours}
     else:
         domains.pop(domain, None)
     write_json(ROOT / 'schedule.json', {'domains': domains})
-    return {'ok': True, 'domain': domain, 'enabled': state == 'on'}
+    return {'ok': True, 'domain': domain, 'enabled': state == 'on',
+            'interval_hours': interval_hours}
 
 
 def utc_now():
@@ -3552,7 +3571,10 @@ def scheduled_tick():
     deferred = 0
     for domain in sorted(config):
         last = latest_per_domain.get(domain)
-        if last is not None and time.time() - last < 24 * 3600:
+        interval_hours = config[domain].get('interval_hours', 24)
+        if type(interval_hours) is not int or interval_hours not in SCAN_INTERVAL_HOURS:
+            interval_hours = 24
+        if last is not None and time.time() - last < interval_hours * 3600:
             continue
         try:
             site_docroot(domain)
@@ -3813,8 +3835,8 @@ def _main(argv):
             return watch_worker(argv[1])
         if len(argv) == 2 and argv[0] == 'scan-start':
             return respond(scan_start(argv[1]))
-        if len(argv) == 3 and argv[0] == 'schedule-set':
-            return respond(schedule_set(argv[1], argv[2]))
+        if len(argv) in (3, 4) and argv[0] == 'schedule-set':
+            return respond(schedule_set(argv[1], argv[2], argv[3] if len(argv) == 4 else 24))
         if argv == ['scheduled-tick']:
             return respond(scheduled_tick())
         if len(argv) == 3 and argv[0] in ('quarantine', 'restore'):

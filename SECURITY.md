@@ -1,4 +1,10 @@
-# Guardian Lite v0.28.66 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.67 – Sicherheitsmodell und Grenzen
+
+## 0.28.67 – Scanintervalle
+
+- Scanplanung bleibt pro Domain opt-in. Nur die festen Intervalle 24 Stunden, 7 Tage und 30 Tage werden angenommen; beliebige Zeitangaben aus POST/CLI werden abgelehnt.
+- Alte aktivierte Zeitplaneintraege ohne Intervall werden als 24 Stunden interpretiert. Unbekannte oder manipulierte gespeicherte Intervalle fallen ebenfalls auf 24 Stunden zurueck.
+- Der stuendliche Scheduler reiht weiter in eine begrenzte FIFO-Warteschlange ein. Scans laufen einzeln; Intervallauswahl aktiviert keine Funktion fuer andere Domains.
 
 ## 0.28.66 – Zeitbegrenzte Firewall-Portregeln
 
