@@ -1,3 +1,11 @@
+## 0.28.68 – Gezielte globale Scanauftraege
+
+- Ermoeglicht manuelle Scanauftraege fuer mehrere ausgewaehlte Plesk-Domains oder alle gehosteten Domains.
+- Die Auswahl ist auf 100 Domains begrenzt und wird nur vollstaendig in die FIFO-Warteschlange uebernommen, wenn ausreichend Platz vorhanden ist; bereits laufende oder wartende Domains werden nicht doppelt eingereiht.
+- Ziel-Domains werden aus der Plesk-Hostingliste abgeleitet und erneut im privilegierten Helfer geprueft. Die Auswahl wird als begrenztes JSON ueber stdin uebergeben.
+- Serielle Scan-Worker und die bestehende Queue-Grenze von 100 Auftraegen bleiben erhalten.
+- Synchronisiert Erweiterungs-, UI-Paket-, Cache-, Dokumentations- und Release-Version auf 0.28.68.
+
 ## 0.28.67 – Flexible Scanintervalle je Domain
 
 - Fuehrt opt-in Scanintervalle von 24 Stunden, 7 Tagen und 30 Tagen pro gehosteter Domain ein; aktive Intervalle lassen sich speichern oder die Planung deaktivieren.

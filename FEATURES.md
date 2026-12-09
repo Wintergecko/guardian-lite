@@ -1,4 +1,4 @@
-# Weitere Features nach 0.28.67
+# Weitere Features nach 0.28.68
 
 Der umfassende Funktionsvergleich steht in [FUNKTIONSUEBERSICHT.md](FUNKTIONSUEBERSICHT.md) und im Imunify360-spezifischen [Paritaetsabgleich](IMUNIFY360_PARITY.md). Ergaenzend zu den dortigen Funktionsluecken bleiben folgende eigenstaendige Guardian-Verbesserungen offen:
 
@@ -24,6 +24,7 @@ Diese Punkte sind Vorschlaege aus der Code- und Ablaufpruefung, keine bereits im
 | Erledigt | Zeitbegrenzte Plesk-Portregeln | v0.28.66 ergaenzt 1h/24h/7d Laufzeiten fuer Guardian-Port-Allow-/Deny-Regeln. Die Frist wird nach Plesk-Bestaetigung gespeichert und der stuendliche Scheduler entfernt nur verifizierte Guardian-Portregeln per numerischer Plesk-ID; der Ablauf kann bis zu einer Stunde nach Fristende erfolgen. |
 | Erledigt | ModSecurity-Modusanzeige | v0.28.66 liest Plesks `[waf-rule-engine]`-Abschnittsausgabe mit Status in der Folgezeile; `on`, `off` und `DetectionOnly` werden geparst und mit Format-Fixtures abgesichert. |
 | Erledigt | Flexible Scanintervalle | v0.28.67 bietet pro Domain 24-Stunden-, 7-Tage- und 30-Tage-Intervalle; alte aktivierte Einstellungen behalten den 24-Stunden-Standard. |
+| Erledigt | Gezielte globale Scanauftraege | v0.28.68 reiht eine Mehrfachauswahl oder alle gehosteten Domains atomar ein; maximal 100 Domain-Ziele pro Auftrag und keine Teilaufnahme bei voller Warteschlange. |
 
 Lokaler signaturgebundener RapidScan-Cache, gestreamte ClamAV-Datenbankscans fuer WordPress/Joomla/Magento und ein lokaler Cron-Datei-Signaturscan sind umgesetzt. Die Datenbank- und Cron-Scans veraendern keine Inhalte. Sichere Datenbank-Backups und Rollback vor einer kuenftigen Bereinigung fehlen. Ein proprietaerer AI-Bolit-Nachbau ist nicht vorgesehen. Cloud-Hash-Reputation benoetigt eine eigene Datenschutz-/Anbieterfreigabe. Eine Firewall-Allowlist benoetigt zuerst Plesk-Regelprioritaetstests, damit Freigaben Deny-Regeln sicher uebersteuern.
 

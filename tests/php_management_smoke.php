@@ -30,6 +30,16 @@ class pm_ApiCli {
     public static $calls = [];
     public static function callSbin($command, $args, $mode, $env = [], $stdin = '') {
         self::$calls[] = [$command, $args, $env, $stdin];
+        if ($command === 'guardian-helper' && $args === ['scan-start-many']) {
+            $domains = json_decode($stdin, true);
+            $jobs = [];
+            foreach (is_array($domains) ? $domains : [] as $index => $domain) {
+                $jobs[] = ['id' => str_pad(dechex($index + 1), 32, '0', STR_PAD_LEFT),
+                    'domain' => $domain, 'status' => 'queued', 'duplicate' => false];
+            }
+            return ['code' => 0, 'stdout' => json_encode(['ok' => true,
+                'requested' => count($jobs), 'enqueued' => count($jobs), 'duplicates' => 0, 'jobs' => $jobs])];
+        }
         $request = json_decode($stdin, true);
         $result = (($request['action'] ?? '') === 'audit-export')
             ? ['ok' => true, 'entries' => [], 'bytes' => 0] : ['message' => 'Saved'];
@@ -389,4 +399,22 @@ checkManagement(($controller->response->headers['Content-Disposition'] ?? '') ==
     'attachment; filename="guardian-config-audit.json"' &&
     (json_decode($controller->response->body, true)['ok'] ?? false),
     'Audit export was not delivered as verified uncached JSON');
+$controller->request->post = ['csrf' => 'test-token', 'domains' => ['example.com']];
+try { $controller->scanBulkAction(); } catch (ManagementRedirect $e) {
+    checkManagement(strpos($e->getMessage(), '#guardian-tab-malware') !== false,
+        'Global scan did not return to the malware tab');
+}
+$bulkCall = pm_ApiCli::$calls[count(pm_ApiCli::$calls) - 1];
+checkManagement($bulkCall[0] === 'guardian-helper' && $bulkCall[1] === ['scan-start-many'] &&
+    json_decode($bulkCall[3], true) === ['example.com'],
+    'Global scan targets were not passed as bounded helper stdin JSON');
+$bulkResult = json_decode(pm_Settings::$data['guardian_malware_last_action_v1'], true);
+checkManagement(!empty($bulkResult['ok']) && strpos($bulkResult['message'], '1 Domains: 1 neu eingereiht') !== false,
+    'Global scan confirmation did not match the helper response');
+$beforeInvalidBulk = count(pm_ApiCli::$calls);
+$controller->request->post = ['csrf' => 'test-token', 'domains' => ['untrusted.example']];
+try { $controller->scanBulkAction(); throw new RuntimeException('Unknown domain was accepted for a global scan'); }
+catch (pm_Exception $e) {}
+checkManagement(count(pm_ApiCli::$calls) === $beforeInvalidBulk,
+    'Unknown global scan domain reached the privileged helper');
 echo "Management controller and template smoke: OK\n";

@@ -1,6 +1,6 @@
 # Imunify360-Funktionsabgleich fuer Guardian Lite
 
-Stand: Version 0.28.67 (2026-12-09). Grundlage ist die oeffentliche Imunify360-Produktdokumentation. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
+Stand: Version 0.28.68 (2026-12-09). Grundlage ist die oeffentliche Imunify360-Produktdokumentation. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
 
 ## Kurzfassung
 
@@ -12,7 +12,7 @@ Imunify360 kombiniert einen serverweiten Netzwerk-Firewall-Agenten, dynamische I
 
 | Imunify360-Bereich | Guardian Lite heute | Fuer vergleichbare Funktion fehlt |
 |---|---|---|
-| Malwaredatei-Scan, Bericht und Historie | Manuelle und geplante ClamAV-Scans pro Domain mit 24-Stunden-/7-Tage-/30-Tage-Intervall, Berichte, Historie, FIFO-Warteschlange bis 100 und strikt serielle Worker mit niedriger CPU-Prioritaet | Gezielte globale Scan-Auftraege, sichtbare feinere Ressourcenbudgets und ressourcenschonendes Wiederholungsscanning |
+| Malwaredatei-Scan, Bericht und Historie | Manuelle/geplante ClamAV-Scans pro Domain; gezielte Mehrfach- oder Alle-Domain-Auftraege mit atomarer FIFO-Aufnahme bis 100 Ziele; 24-Stunden-/7-Tage-/30-Tage-Intervalle, Berichte, Historie und strikt serielle Worker mit niedriger CPU-Prioritaet | Sichtbare feinere Ressourcenbudgets und ressourcenschonendes Wiederholungsscanning |
 | RapidScan / Cloud-Scan | Lokaler Cache fuer unveraenderte, saubere Dateien; gebunden an Dateisystem-Metadaten, ClamAV-Binary und Signaturdatei-Metadaten; Cache ist begrenzt und invalidiert bei Aenderung | Kein Cloud-Hashabgleich/Whitelist-Feed und keine 5–20x-Leistungszusage; externe Reputations-/Hashquelle benoetigt Datenschutz-/Anbieterfreigabe |
 | System- und Benutzer-Cronjobs | Read-only Heuristiken plus optional lokaler ClamAV-Signaturscan der erfassten Cron-Dateien einschliesslich `/etc/anacrontab`; 4-MiB-/45-Sekunden-Grenzen, zeigt Regel/Pfad/Zeile oder Signaturname, aendert nichts | Erweiterte Distributionenabdeckung und kuratierte, mit echten Plesk-Distributionen validierte Erkennungsregeln; lokale ClamAV-Signaturen sind kein vollstaendiger Malware-Nachweis |
 | Live-Datei- und Upload-Scanning | Opt-in inotify-Wache mit gezielter ClamAV-Pruefung; Heartbeat-/Abdeckungsstatus, persistenter Watch-Neuaufbau und Vollscan nach bis zu drei Queue-Ueberlaeufen pro Stunde; danach eingeschraenkter Status | fanotify-Abdeckung, FTP-/HTTP-Upload-Hooks und Dateiarchiv-Workflows |

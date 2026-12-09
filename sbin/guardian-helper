@@ -72,6 +72,8 @@ MAX_CROWDSEC_DECISIONS = 50
 MAX_HISTORY = 30
 MAX_FINDINGS = 50
 MAX_SCAN_QUEUE = 100
+MAX_SCAN_BATCH_DOMAINS = 100
+MAX_SCAN_BATCH_BYTES = 65536
 SCAN_INTERVAL_HOURS = (24, 168, 720)
 MAX_ADMIN_TOOL_FILES = 5000
 MAX_ADMIN_TOOL_ENTRIES = 10000
@@ -2579,37 +2581,88 @@ def scan_queue_status():
     return {'count': len(pending), 'jobs': pending[:MAX_HISTORY], 'limit': MAX_SCAN_QUEUE}
 
 
-def enqueue_scan(domain, trigger):
-    """Persist a bounded serial scan job; never run two directory scans at once."""
+def enqueue_scans(domains, trigger):
+    """Atomically enqueue a bounded set of serial scan jobs."""
+    if (not isinstance(domains, list) or not domains or len(domains) > MAX_SCAN_BATCH_DOMAINS or
+            trigger not in ('manual', 'schedule', 'monitor-overflow', 'global-manual') or
+            any(not valid_domain(domain) for domain in domains) or len(set(domains)) != len(domains)):
+        raise ValueError('Ungueltige Domain-Auswahl fuer Scan-Auftrag.')
     prepare_dir()
     lockfd = queue_lock()
     try:
+        active = {}
         for item in history(limit=None):
-            if item.get('domain') == domain and item.get('status') in ('starting', 'running'):
-                return {'ok': True, 'id': item['id'], 'status': 'running', 'duplicate': True}
+            if item.get('domain') in domains and item.get('status') in ('starting', 'running'):
+                active.setdefault(item['domain'], item)
         ids = queued_jobs()
+        queued = {}
+        valid_ids = []
         for jobid in ids:
             item = load_job(jobid)
-            if item and item.get('status') == 'queued' and item.get('domain') == domain:
-                return {'ok': True, 'id': jobid, 'status': 'queued', 'duplicate': True}
-        ids = [jobid for jobid in ids
-               if (load_job(jobid) or {}).get('status') == 'queued']
-        if len(ids) >= MAX_SCAN_QUEUE:
+            if item and item.get('status') == 'queued':
+                valid_ids.append(jobid)
+                if item.get('domain') in domains:
+                    queued.setdefault(item['domain'], item)
+        ids = valid_ids
+        pending = [domain for domain in domains if domain not in active and domain not in queued]
+        if len(ids) + len(pending) > MAX_SCAN_QUEUE:
             raise ValueError('Scan-Warteschlange voll (%d Auftraege). Bitte spaeter erneut versuchen.' % MAX_SCAN_QUEUE)
-        jobid = uuid.uuid4().hex
-        queued_at = utc_now()
-        job = {'id': jobid, 'domain': domain, 'trigger': trigger, 'status': 'queued',
-               'queued_at': queued_at, 'started_at': queued_at,
-               'epoch': time.time(), 'pid': None, 'findings': []}
-        save_job(job)
-        logfd = os.open(str(ROOT / 'jobs' / (jobid + '.log')),
-                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
-        os.close(logfd)
-        ids.append(jobid)
-        write_json(ROOT / 'scan-queue.json', {'jobs': ids})
-        return {'ok': True, 'id': jobid, 'status': 'queued', 'duplicate': False}
+        results = {}
+        created_ids = []
+        for domain in domains:
+            existing = active.get(domain)
+            if existing:
+                results[domain] = {'id': existing['id'], 'domain': domain,
+                                   'status': 'running', 'duplicate': True}
+            elif domain in queued:
+                results[domain] = {'id': queued[domain]['id'], 'domain': domain,
+                                   'status': 'queued', 'duplicate': True}
+        created = []
+        try:
+            for domain in pending:
+                jobid = uuid.uuid4().hex
+                job_path = ROOT / 'jobs' / (jobid + '.json')
+                log_path = ROOT / 'jobs' / (jobid + '.log')
+                while job_path.exists() or log_path.exists():
+                    jobid = uuid.uuid4().hex
+                    job_path = ROOT / 'jobs' / (jobid + '.json')
+                    log_path = ROOT / 'jobs' / (jobid + '.log')
+                queued_at = utc_now()
+                job = {'id': jobid, 'domain': domain, 'trigger': trigger, 'status': 'queued',
+                       'queued_at': queued_at, 'started_at': queued_at,
+                       'epoch': time.time(), 'pid': None, 'findings': []}
+                write_json(job_path, job)
+                created.append(job_path)
+                logfd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                                getattr(os, 'O_NOFOLLOW', 0), 0o600)
+                created.append(log_path)
+                os.close(logfd)
+                ids.append(jobid)
+                created_ids.append(jobid)
+                results[domain] = {'id': jobid, 'domain': domain,
+                                   'status': 'queued', 'duplicate': False}
+            write_json(ROOT / 'scan-queue.json', {'jobs': ids})
+        except Exception:
+            for path in created:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            raise
+        if created_ids:
+            try:
+                write_json(ROOT / 'latest.json', {'id': created_ids[-1]})
+            except OSError:
+                # The queue is committed; dispatch_next_scan will refresh this pointer on start.
+                pass
+        return [results[domain] for domain in domains]
     finally:
         os.close(lockfd)
+
+
+def enqueue_scan(domain, trigger):
+    """Compatibility wrapper for one bounded serial scan job."""
+    return enqueue_scans([domain], trigger)[0]
 
 
 def dispatch_next_scan():
@@ -2750,6 +2803,30 @@ def scan_start(domain, trigger='manual'):
     if queued.get('duplicate'):
         result['duplicate'] = True
     return result
+
+
+def scan_start_many(domains):
+    """Queue selected Plesk domains as one bounded, all-or-none request."""
+    if os.geteuid() != 0:
+        raise ValueError('Root-Rechte fuer den Plesk-Helfer erforderlich.')
+    if not isinstance(domains, list) or not domains or len(domains) > MAX_SCAN_BATCH_DOMAINS:
+        raise ValueError('Bitte 1 bis %d gehostete Domains auswaehlen.' % MAX_SCAN_BATCH_DOMAINS)
+    if not binary(CLAM_PATHS):
+        raise ValueError('ClamAV fehlt. Bitte clamscan installieren.')
+    for domain in domains:
+        if not valid_domain(domain):
+            raise ValueError('Ungueltige Domain-Auswahl fuer Scan-Auftrag.')
+        site_docroot(domain)
+    jobs = enqueue_scans(domains, 'global-manual')
+    started = dispatch_next_scan()
+    if started.get('id'):
+        for item in jobs:
+            if item['id'] == started['id']:
+                item['status'] = 'running'
+    return {'ok': True, 'requested': len(jobs),
+            'enqueued': sum(1 for item in jobs if not item['duplicate']),
+            'duplicates': sum(1 for item in jobs if item['duplicate']),
+            'jobs': jobs}
 
 
 def safe_relative(relative):
@@ -3835,6 +3912,15 @@ def _main(argv):
             return watch_worker(argv[1])
         if len(argv) == 2 and argv[0] == 'scan-start':
             return respond(scan_start(argv[1]))
+        if argv == ['scan-start-many']:
+            payload = sys.stdin.read(MAX_SCAN_BATCH_BYTES + 1)
+            if len(payload.encode('utf-8')) > MAX_SCAN_BATCH_BYTES:
+                raise ValueError('Domain-Auswahl fuer Scan-Auftrag ist zu gross.')
+            try:
+                domains = json.loads(payload)
+            except (TypeError, ValueError):
+                raise ValueError('Domain-Auswahl fuer Scan-Auftrag ist ungueltig.')
+            return respond(scan_start_many(domains))
         if len(argv) in (3, 4) and argv[0] == 'schedule-set':
             return respond(schedule_set(argv[1], argv[2], argv[3] if len(argv) == 4 else 24))
         if argv == ['scheduled-tick']:
@@ -3905,7 +3991,7 @@ def debug_action_stage(argv):
         action = 'firewall-' + argv[1]
     elif action == 'ip-action' and len(argv) > 3:
         action = 'fail2ban-' + argv[3]
-    allowed = {'scheduled-tick', 'scan-start', 'report', 'monitor-set', 'alerts-set',
+    allowed = {'scheduled-tick', 'scan-start', 'scan-start-many', 'report', 'monitor-set', 'alerts-set',
                'alerts-test', 'alerts-retry', 'quarantine', 'restore', 'firewall-ban',
                'firewall-unban', 'firewall-port-allow', 'firewall-port-deny',
                'firewall-port-remove', 'firewall-allowlist-add', 'firewall-allowlist-remove',

@@ -1,4 +1,4 @@
-# Sentinel Security: Liefer- und Pruefstatus 0.28.67
+# Sentinel Security: Liefer- und Pruefstatus 0.28.68
 
 Stand: 9. Dezember 2026. Dieses Paket ist ein Entwicklungsstand der vorhandenen
 Plesk-Erweiterung `guardian-lite`. Der gesamte Entwicklungsauftrag mit zwoelf
@@ -9,11 +9,22 @@ auf Ubuntu 24.04 oder Debian mit Plesk wurde in dieser Sitzung nicht nachgewiese
 
 [ARCHITEKTUR.md](ARCHITEKTUR.md) dokumentiert die Komponenten,
 Vertrauensgrenzen und alle zwoelf Module mit konkreten Luecken. Die
-Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.67
+Bestandsaufnahme wurde auf Basis von v0.28.55 erstellt und fuer v0.28.68
 aktualisiert.
 Die Erweiterung nutzt weiterhin denselben Plesk-Controller, dieselbe Extension-ID,
 dieselben Datenverzeichnisse sowie die vorhandenen React-/TypeScript- und
 serverseitigen Ansichten. Dieses Update fuehrt keine Datenmigration durch.
+
+## In 0.28.68 ergaenzt
+
+- Mehrfachauswahl oder alle gehosteten Domains fuer einen globalen manuellen Scanauftrag; maximal 100 Domain-Ziele.
+- Alle Plesk-Document-Roots werden vorab geprueft. Queue-Aufnahme erfolgt atomar unter dem Queue-Lock, dedupliziert bereits aktive/wartende Domains und lehnt volle Warteschlangen ohne Teilaufnahme ab.
+- Ein Fehler beim Erstellen oder Initialisieren einer Jobdatei entfernt die zum Auftrag gehoerenden Teildateien; der neue Fehlerpfad ist durch einen gezielten Regressionstest abgedeckt.
+- Debian-13/Plesk-Umgebung: isolierte Linux-Gesamtsuite 255 Tests, 0 Fehler, 1 uebersprungen; einschliesslich Queue-Fehlerpfad und UI-Vertrag.
+- Drei PHP-Smoke-Tests, PHP-Syntaxpruefungen fuer Controller, Skripte und serverseitige Ansichten sowie TypeScript-/Vite-Produktionsbuild bestanden.
+- Paket mit Versionspruefung gebaut, dessen SHA-256 auf dem Testserver abgeglichen und v0.28.68 auf Plesk Obsidian 18.0.82 / Debian 13 installiert; die installierte `meta.xml` bestaetigt v0.28.68.
+- Read-only Live-Abfrage bestaetigt ModSecurity `[waf-rule-engine] on`. Bei der Installation wurden keine Scanauftraege, Firewallregeln oder Dienstkonfigurationen geaendert.
+- Der erneute visuelle Plesk-Abgleich fuer die neue Mehrfachauswahl steht noch aus.
 
 ## In 0.28.67 ergaenzt
 
@@ -401,9 +412,9 @@ Die bestehenden Teilfunktionen bleiben erhalten. Offen bleiben insbesondere:
    `/var/lib/guardian-lite/` sichern. Das Entwicklungs-ZIP nicht als bereits
    produktionsgeprueft behandeln.
 2. Die SHA-256-Datei zusammen mit dem ZIP auf den Testserver uebertragen und dort
-   mit `sha256sum -c guardian-lite-0.28.67.zip.sha256` pruefen.
-3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.67.zip`.
-   Update: `plesk bin extension -g /root/guardian-lite-0.28.67.zip`.
+   mit `sha256sum -c guardian-lite-0.28.68.zip.sha256` pruefen.
+3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.68.zip`.
+   Update: `plesk bin extension -g /root/guardian-lite-0.28.68.zip`.
 4. Als direkt angemeldeter Plesk-Administrator oeffnen, Diagnose ausfuehren und
    vorhandene Routen, Einstellungen, Scans und Wiederherstellungsdaten pruefen.
 5. Firewall-Apply/Confirm/Rollback ausschliesslich auf einem isolierten

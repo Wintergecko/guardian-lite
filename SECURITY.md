@@ -1,4 +1,11 @@
-# Guardian Lite v0.28.67 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.68 – Sicherheitsmodell und Grenzen
+
+## 0.28.68 – Globale Scanauftraege
+
+- Mehrfachauftraege akzeptieren nur gehostete Domains aus Plesk; der privilegierte Helfer loest ihre Docroots erneut auf.
+- Die JSON-Eingabe per stdin ist auf 64 KiB und 100 Domain-Ziele begrenzt. Freie Argumente, Pfade und Shell-Befehle werden nicht angenommen.
+- Alle neuen Jobs werden unter einer Queue-Sperre aufgenommen. Bei unzureichendem Queue-Platz wird kein Teil der Auswahl eingereiht; laufende und bereits wartende Domains werden nicht dupliziert.
+- Scan-Worker bleiben global serialisiert und laufen weiterhin mit Website-UID sowie niedriger CPU-Prioritaet.
 
 ## 0.28.67 – Scanintervalle
 

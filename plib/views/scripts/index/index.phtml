@@ -92,13 +92,13 @@ $action = static function ($name) use ($esc) {
     return $esc(pm_Context::getBaseUrl() . 'index/' . $name);
 };
 ?>
-<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>css/guardian.css?v=0.28.67" />
-<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>sentinel/sentinel.css?v=0.28.67" />
+<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>css/guardian.css?v=0.28.68" />
+<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>sentinel/sentinel.css?v=0.28.68" />
 <div class="guardian">
   <header class="guardian-hero">
     <div>
       <div class="guardian-kicker">LINUX VPS · PLESK OBSIDIAN</div>
-      <h1>Sentinel Security <span>v0.28.67</span></h1>
+      <h1>Sentinel Security <span>v0.28.68</span></h1>
       <p>Sicherheitsverwaltung für Plesk Obsidian</p>
     </div>
     <span class="guardian-tag">Administratorbereich</span>
@@ -359,7 +359,7 @@ $action = static function ($name) use ($esc) {
       <?php if (!empty($scanQueue['jobs'])): ?>
         <div class="guardian-scroll"><table><thead><tr><th>Wartende Domain</th><th>Ausloeser</th><th>Eingereiht</th></tr></thead><tbody>
         <?php foreach ($scanQueue['jobs'] as $queuedScan): ?>
-          <tr><td><?= $esc($queuedScan['domain'] ?? '') ?></td><td><?= ($queuedScan['trigger'] ?? '') === 'schedule' ? 'Zeitplan' : ((($queuedScan['trigger'] ?? '') === 'monitor-overflow') ? 'Watcher-Wiederherstellung' : 'Manuell') ?></td><td><?= $esc($queuedScan['queued_at'] ?? '') ?></td></tr>
+          <tr><td><?= $esc($queuedScan['domain'] ?? '') ?></td><td><?= ($queuedScan['trigger'] ?? '') === 'schedule' ? 'Zeitplan' : ((($queuedScan['trigger'] ?? '') === 'global-manual') ? 'Globaler Auftrag' : ((($queuedScan['trigger'] ?? '') === 'monitor-overflow') ? 'Watcher-Wiederherstellung' : 'Manuell')) ?></td><td><?= $esc($queuedScan['queued_at'] ?? '') ?></td></tr>
         <?php endforeach; ?>
         </tbody></table></div>
       <?php endif; ?>
@@ -375,6 +375,18 @@ $action = static function ($name) use ($esc) {
         </div>
         <p class="guardian-small" id="guardian-domain-selection" aria-live="polite">Ausgewaehlte Domain: <strong id="guardian-domain-selection-value">Keine</strong></p>
         <?php if (empty($clam['installed'])): ?><p class="guardian-alert">ClamAV ist nicht installiert. Du kannst Domains auswaehlen, aber erst nach Installation von ClamAV scannen.</p><?php endif; ?>
+      </form>
+      <h3>Globaler Scanauftrag</h3>
+      <p class="guardian-small">Prueft eine gezielte Mehrfachauswahl oder alle gehosteten Domains. Maximal 100 Domains je Auftrag. Reicht der freie Platz in der FIFO-Warteschlange nicht aus, wird kein Teilauftrag angelegt.</p>
+      <form method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'scan-bulk')) ?>">
+        <input type="hidden" name="csrf" value="<?= $esc($this->csrf) ?>" />
+        <label for="guardian-global-domains">Domains fuer den Auftrag</label>
+        <select name="domains[]" id="guardian-global-domains" multiple size="5" aria-describedby="guardian-global-scan-help" <?= empty($this->domains) ? 'disabled' : '' ?>>
+          <?php foreach ($this->domains as $domain): ?><option value="<?= $esc($domain) ?>"><?= $esc($domain) ?></option><?php endforeach; ?>
+        </select>
+        <p class="guardian-small" id="guardian-global-scan-help">Mehrere Domains mit Strg- oder Command-Klick auswaehlen; alternativ „Alle gehosteten Domains“ aktivieren.</p>
+        <label><input type="checkbox" name="all_domains" value="1" /> Alle gehosteten Domains</label>
+        <button type="submit" <?= empty($this->domains) || empty($clam['installed']) ? 'disabled' : '' ?>>Auswahl scannen</button>
       </form>
       <h3>Automatische Scans</h3>
       <p class="guardian-small">Opt-in und Intervall pro Domain: taeglich, woechentlich oder alle 30 Tage. Der Plesk-Scheduler prueft stuendlich und reiht faellige Scans FIFO ein; der Start kann dadurch bis zu eine Stunde spaeter erfolgen. Guardian fuehrt nie parallele Vollscans aus; maximal 100 Auftraege koennen warten.</p>
@@ -810,7 +822,7 @@ $action = static function ($name) use ($esc) {
     </section>
   </div>
   <section class="guardian-card guardian-lower guardian-settings-area" id="guardian-updater">
-    <h2>GitHub-Updater · v0.28.67</h2>
+    <h2>GitHub-Updater · v0.28.68</h2>
     <p>Nur oeffentliche GitHub-Releases. Ein Update wird <strong>niemals automatisch installiert</strong>.
        Die Plesk-Administration muss es bestaetigen; die SHA-256-Pruefsumme wird vor der Installation geprueft.</p>
     <p class="guardian-alert">Vor jedem Update: VPS-Snapshot erstellen und Release-Quellcode pruefen.
@@ -1030,7 +1042,7 @@ $action = static function ($name) use ($esc) {
       </section>
     </main>
   </div>
-  <script src="<?= $esc($this->baseUrl) ?>js/guardian-tabs.js?v=0.28.67" defer></script>
-  <script src="<?= $esc($this->baseUrl) ?>sentinel/sentinel.js?v=0.28.67" defer></script>
+  <script src="<?= $esc($this->baseUrl) ?>js/guardian-tabs.js?v=0.28.68" defer></script>
+  <script src="<?= $esc($this->baseUrl) ?>sentinel/sentinel.js?v=0.28.68" defer></script>
   <footer class="guardian-foot">Eigenstaendige Open-Source-Extension, nicht mit Plesk oder Drittanbieter-Schutzprodukten verbunden. PHP-Runtime- und HTTP-Rate-Limit-Policies muessen separat aktiviert werden. Keine DDoS-Garantie. Automatische Reparatur nur nach ausdruecklicher Baseline-Freigabe und Aktivierung.</footer>
 </div>

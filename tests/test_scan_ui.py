@@ -82,6 +82,21 @@ class ScanUiTests(unittest.TestCase):
         self.assertIn("'interval_hours': interval_hours", helper)
         self.assertIn('Intervall speichern', view)
 
+    def test_global_scan_jobs_validate_targets_and_use_atomic_bounded_queue(self):
+        view = (ROOT / 'plib/views/scripts/index/index.phtml').read_text()
+        controller = (ROOT / 'plib/controllers/IndexController.php').read_text()
+        helper = (ROOT / 'sbin/guardian-helper').read_text()
+        self.assertIn("getActionUrl('index', 'scan-bulk')", view)
+        self.assertIn('name="domains[]"', view)
+        self.assertIn('name="all_domains"', view)
+        self.assertIn('multiple size="5"', view)
+        self.assertIn('MAX_GLOBAL_SCAN_DOMAINS = 100', controller)
+        self.assertIn("['scan-start-many']", controller)
+        self.assertIn('callSbin(\'guardian-helper\', $args, pm_ApiCli::RESULT_FULL, [], $stdin)', controller)
+        self.assertIn('def enqueue_scans(domains, trigger):', helper)
+        self.assertIn('write_json(ROOT / \'scan-queue.json\', {\'jobs\': ids})', helper)
+        self.assertIn("'global-manual'", helper)
+
     def test_native_selection_is_readable(self):
         view = (ROOT / 'plib/views/scripts/index/index.phtml').read_text()
         css = (ROOT / 'htdocs/css/guardian.css').read_text()
@@ -212,6 +227,6 @@ class ScanUiTests(unittest.TestCase):
 
     def test_versions(self):
         version = ET.parse(ROOT / 'meta.xml').getroot().findtext('version')
-        self.assertEqual(version, '0.28.67')
+        self.assertEqual(version, '0.28.68')
         for file in ('plib/controllers/IndexController.php', 'plib/views/scripts/index/index.phtml'):
             self.assertIn(version, (ROOT / file).read_text())

@@ -1,12 +1,14 @@
 """Security and workflow tests, run without Plesk or live firewall changes."""
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import pathlib
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 PATH = pathlib.Path(__file__).resolve().parents[1] / 'sbin' / 'guardian-helper'
@@ -79,6 +81,98 @@ class NewFeatureTests(unittest.TestCase):
                 h.write_json(root / 'scan-queue.json', {'jobs': full_ids})
                 with self.assertRaisesRegex(ValueError, 'Warteschlange voll'):
                     h.enqueue_scan('overflow.example.com', 'manual')
+
+    def test_bulk_scan_jobs_enqueue_atomically_and_report_existing_domains(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir()
+            existing = 'a' * 32
+            h.write_json(root / 'jobs' / (existing + '.json'), {
+                'id': existing, 'domain': 'already.example.com', 'trigger': 'manual',
+                'status': 'queued', 'started_at': h.utc_now(), 'epoch': time.time(), 'findings': []})
+            h.write_json(root / 'scan-queue.json', {'jobs': [existing]})
+            with mock.patch.object(h, 'ROOT', root), mock.patch.object(h, 'prepare_dir'):
+                result = h.enqueue_scans(['already.example.com', 'new.example.com'], 'global-manual')
+                self.assertEqual(h.queued_jobs(), [existing, result[1]['id']])
+                self.assertEqual(result[0]['status'], 'queued')
+                self.assertTrue(result[0]['duplicate'])
+                self.assertFalse(result[1]['duplicate'])
+                self.assertEqual(h.load_job(result[1]['id'])['trigger'], 'global-manual')
+
+    def test_bulk_scan_queue_capacity_rejects_without_partial_jobs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir()
+            ids = []
+            for index in range(h.MAX_SCAN_QUEUE):
+                jobid = '%032x' % (index + 1)
+                ids.append(jobid)
+                h.write_json(root / 'jobs' / (jobid + '.json'), {
+                    'id': jobid, 'domain': 'd%d.example.com' % index, 'trigger': 'manual',
+                    'status': 'queued', 'started_at': h.utc_now(), 'epoch': time.time(), 'findings': []})
+            h.write_json(root / 'scan-queue.json', {'jobs': ids})
+            with mock.patch.object(h, 'ROOT', root), mock.patch.object(h, 'prepare_dir'):
+                with self.assertRaisesRegex(ValueError, 'Warteschlange voll'):
+                    h.enqueue_scans(['overflow.example.com'], 'global-manual')
+                self.assertEqual(h.queued_jobs(), ids)
+                self.assertEqual(len(list((root / 'jobs').glob('*.json'))), h.MAX_SCAN_QUEUE)
+
+    def test_bulk_scan_cleans_up_job_and_log_if_log_initialization_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir()
+            original_open = os.open
+            original_close = os.close
+            opened_log = []
+
+            def open_and_record(path, flags, *args, **kwargs):
+                fd = original_open(path, flags, *args, **kwargs)
+                if str(path).endswith('.log'):
+                    opened_log.append(fd)
+                return fd
+
+            def close_and_fail_once(fd):
+                original_close(fd)
+                if opened_log and fd == opened_log[0]:
+                    opened_log.pop(0)
+                    raise OSError('injected log close failure')
+
+            with mock.patch.object(h, 'ROOT', root), \
+                 mock.patch.object(h, 'prepare_dir'), \
+                 mock.patch.object(h.os, 'open', side_effect=open_and_record), \
+                 mock.patch.object(h.os, 'close', side_effect=close_and_fail_once):
+                with self.assertRaisesRegex(OSError, 'injected log close failure'):
+                    h.enqueue_scans(['example.com'], 'global-manual')
+            self.assertEqual(list((root / 'jobs').iterdir()), [])
+            self.assertFalse((root / 'scan-queue.json').exists())
+
+    def test_global_scan_validates_targets_before_atomic_enqueue(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir()
+            with mock.patch.object(h, 'ROOT', root), \
+                 mock.patch.object(h.os, 'geteuid', return_value=0), \
+                 mock.patch.object(h, 'prepare_dir'), \
+                 mock.patch.object(h, 'binary', return_value='/usr/bin/clamscan'), \
+                 mock.patch.object(h, 'site_docroot', return_value=(root, 1000, 1000)) as docroot, \
+                 mock.patch.object(h, 'dispatch_next_scan', return_value={'started': False, 'reason': 'busy'}):
+                result = h.scan_start_many(['one.example.com', 'two.example.com'])
+            self.assertEqual(result['requested'], 2)
+            self.assertEqual(result['enqueued'], 2)
+            self.assertEqual(result['duplicates'], 0)
+            self.assertEqual([item['status'] for item in result['jobs']], ['queued', 'queued'])
+            self.assertEqual(docroot.call_args_list, [mock.call('one.example.com'), mock.call('two.example.com')])
+            with mock.patch.object(h, 'ROOT', root):
+                self.assertEqual(h.queued_jobs(), [item['id'] for item in result['jobs']])
+
+    def test_scan_start_many_cli_reads_bounded_json_from_stdin(self):
+        output = io.StringIO()
+        with mock.patch.object(h.sys, 'stdin', io.StringIO('["one.example.com"]')), \
+             mock.patch.object(h, 'scan_start_many', return_value={'ok': True, 'requested': 1}), \
+             redirect_stdout(output):
+            code = h._main(['scan-start-many'])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.getvalue())['requested'], 1)
 
     def test_hourly_scheduler_enqueues_every_due_domain(self):
         with tempfile.TemporaryDirectory() as temp:
