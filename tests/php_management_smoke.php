@@ -80,6 +80,14 @@ function checkManagement($condition, $message) { if (!$condition) { throw new Ru
 
 $_SESSION['guardian_lite_csrf'] = 'test-token';
 $controller = new IndexController();
+checkManagement(IndexController::parseWafEngineMode("[waf-rule-engine]\non\n[waf-rule-set]\ncomodo_free") === 'on',
+    'Plesk section-style WAF output was not parsed');
+checkManagement(IndexController::parseWafEngineMode("[waf-rule-engine]\nDetectionOnly") === 'detectiononly',
+    'Plesk DetectionOnly WAF output was not normalized');
+checkManagement(IndexController::parseWafEngineMode('waf-rule-engine: off') === 'off',
+    'Key/value WAF output was not parsed');
+checkManagement(IndexController::parseWafEngineMode('unrecognized status') === 'unknown',
+    'Unrecognized WAF output must remain unknown');
 $controller->request->post = ['csrf' => 'test-token', 'operation' => 'cloud-save',
     'abuseipdb_key' => 'PRIVATE_API_SECRET', 'turnstile_secret' => 'PRIVATE_TURNSTILE_SECRET', 'consent' => '1'];
 try { $controller->manageAction(); } catch (ManagementRedirect $e) { checkManagement(strpos($e->getMessage(), '#guardian-tab-management') !== false, 'Wrong management redirect'); }
@@ -110,10 +118,10 @@ checkManagement(pm_ApiCli::$calls[3][1] === ['firewall-action', 'ban', '203.0.11
     'Firewall TTL was not passed through the fixed helper interface');
 
 $controller->request->post = ['csrf' => 'test-token', 'operation' => 'port-allow',
-    'network' => '203.0.113.25', 'port' => '2222', 'protocol' => 'tcp'];
+    'network' => '203.0.113.25', 'port' => '2222', 'protocol' => 'tcp', 'ttl' => '86400'];
 try { $controller->firewallAction(); } catch (ManagementRedirect $e) {}
 checkManagement(pm_ApiCli::$calls[4][1] === ['firewall-action', 'port-allow', '203.0.113.25',
-    '198.51.100.4', '2222', 'tcp'], 'Port allow rule did not use the fixed helper interface');
+    '198.51.100.4', '2222', 'tcp', '86400'], 'Port allow rule did not use the fixed helper interface');
 
 $controller->request->post = ['csrf' => 'test-token', 'operation' => 'port-remove', 'rule_id' => '77'];
 try { $controller->firewallAction(); } catch (ManagementRedirect $e) {}
@@ -137,6 +145,13 @@ $controller->request->post = ['csrf' => 'test-token', 'operation' => 'port-deny'
 try { $controller->firewallAction(); throw new RuntimeException('Invalid firewall port was accepted'); }
 catch (pm_Exception $e) {}
 checkManagement(count(pm_ApiCli::$calls) === $before, 'Invalid firewall port reached privileged helper');
+
+$before = count(pm_ApiCli::$calls);
+$controller->request->post = ['csrf' => 'test-token', 'operation' => 'port-deny',
+    'network' => '203.0.113.25', 'port' => '22', 'protocol' => 'tcp', 'ttl' => '999'];
+try { $controller->firewallAction(); throw new RuntimeException('Invalid port-rule TTL was accepted'); }
+catch (pm_Exception $e) {}
+checkManagement(count(pm_ApiCli::$calls) === $before, 'Invalid port-rule TTL reached privileged helper');
 
 $before = count(pm_ApiCli::$calls);
 $controller->request->post = ['csrf' => 'test-token', 'operation' => 'ban', 'network' => '203.0.113.11', 'ttl' => '999'];

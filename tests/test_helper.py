@@ -701,6 +701,93 @@ class GuardianTests(unittest.TestCase):
         self.assertEqual(result['rules'][0]['expires_at'], helper.datetime.datetime.fromtimestamp(
             expires, helper.datetime.timezone.utc).isoformat())
 
+    def test_guardian_port_rule_displays_confirmed_expiry(self):
+        name = 'Guardian Lite managed port allow tcp 2222 203.0.113.25/32'
+        row = {'id': 77, 'class': 'custom', 'name': name, 'direction': 'input',
+               'action': 'allow', 'from': ['203.0.113.25'], 'ports': '2222/tcp'}
+        with tempfile.TemporaryDirectory() as tmp:
+            expiry_path = pathlib.Path(tmp) / 'firewall-expiries.json'
+            expires = int(time.time()) + 3600
+            helper.write_json(expiry_path, {helper.FIREWALL_PORT_EXPIRY_PREFIX + name: expires})
+            with mock.patch.object(helper, 'FIREWALL_EXPIRIES', expiry_path), \
+                 mock.patch.object(helper, 'binary', return_value='/usr/bin/plesk'), \
+                 mock.patch.object(helper, 'execute', return_value=subprocess.CompletedProcess(
+                     ['plesk'], 0, json.dumps([row]), '')):
+                result = helper.firewall_rules()
+        self.assertEqual(result['rules'][0]['expires_epoch'], expires)
+        self.assertEqual(result['rules'][0]['expires_at'], helper.datetime.datetime.fromtimestamp(
+            expires, helper.datetime.timezone.utc).isoformat())
+
+    def test_guardian_port_rule_ttl_is_saved_on_confirm_and_cleared_on_remove(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            root = base / 'guardian'
+            root.mkdir(mode=0o700)
+            settings = base / 'settings'
+            settings.touch()
+            calls = []
+            rows = [json.dumps([])]
+
+            def fake_execute(args, timeout=5):
+                calls.append(args)
+                if args[-1] == '--list-json':
+                    return subprocess.CompletedProcess(args, 0, rows[0], '')
+                return subprocess.CompletedProcess(args, 0, '', '')
+
+            with mock.patch.object(helper, 'ROOT', root), \
+                 mock.patch.object(helper, 'FIREWALL_PENDING', root / 'firewall-pending.json'), \
+                 mock.patch.object(helper, 'FIREWALL_EXPIRIES', root / 'firewall-expiries.json'), \
+                 mock.patch.object(helper, 'FIREWALL_SETTINGS', settings), \
+                 mock.patch.object(helper, 'PLESK_BINARIES', ('/usr/bin/plesk',)), \
+                 mock.patch.object(helper, 'SYSTEMCTL_PATHS', ()), \
+                 mock.patch.object(helper, 'firewall_status', return_value={'plesk_firewall_active': True}), \
+                 mock.patch.object(helper, 'binary', side_effect=lambda paths: paths[0] if paths else None), \
+                 mock.patch.object(helper, 'execute', side_effect=fake_execute), \
+                 mock.patch.object(helper, 'incident_log'):
+                pending = helper.firewall_action('port-deny', '203.0.113.25', '198.51.100.8',
+                                                 3600, '2222', 'tcp')
+                self.assertEqual(pending['state'], 'awaiting_confirmation')
+                self.assertEqual(helper.read_json(root / 'firewall-expiries.json', {}), {})
+                name = 'Guardian Lite managed port deny tcp 2222 203.0.113.25/32'
+                rows[0] = json.dumps([{
+                    'id': 78, 'class': 'custom', 'name': name, 'direction': 'input',
+                    'action': 'deny', 'from': ['203.0.113.25'], 'ports': '2222/tcp',
+                }])
+                helper.firewall_action('confirm')
+                key = helper.FIREWALL_PORT_EXPIRY_PREFIX + name
+                expires = helper.read_json(root / 'firewall-expiries.json', {})[key]
+                self.assertGreater(expires, time.time())
+                removal = helper.firewall_action('port-remove', '78')
+                self.assertEqual(removal['state'], 'awaiting_confirmation')
+                rows[0] = json.dumps([])
+                helper.firewall_action('confirm')
+                self.assertNotIn(key, helper.read_json(root / 'firewall-expiries.json', {}))
+
+    def test_guardian_firewall_expiry_scheduler_removes_only_due_guardian_port_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            name = 'Guardian Lite managed port deny tcp 22 203.0.113.25/32'
+            key = helper.FIREWALL_PORT_EXPIRY_PREFIX + name
+            helper.write_json(root / 'firewall-expiries.json', {key: 100})
+            calls = []
+
+            def action(operation, target='', remote_address='', ttl_seconds=0):
+                calls.append((operation, target))
+                return {'state': 'awaiting_confirmation' if operation == 'port-remove' else 'confirmed'}
+
+            with mock.patch.object(helper, 'ROOT', root), \
+                 mock.patch.object(helper, 'FIREWALL_PENDING', root / 'firewall-pending.json'), \
+                 mock.patch.object(helper, 'FIREWALL_EXPIRIES', root / 'firewall-expiries.json'), \
+                 mock.patch.object(helper, 'firewall_rules', return_value={
+                     'available': True, 'limited': False, 'rules': [{
+                         'kind': 'port', 'id': '78', 'name': name, 'network': '203.0.113.25/32'}]}), \
+                 mock.patch.object(helper, 'firewall_action', side_effect=action), \
+                 mock.patch.object(helper.os, 'geteuid', return_value=0), \
+                 mock.patch.object(helper, 'incident_log'):
+                result = helper.firewall_expiry_tick()
+            self.assertEqual(result['removed'], 1)
+            self.assertEqual(calls, [('port-remove', '78'), ('confirm', '')])
+
     def test_guardian_firewall_ban_stages_native_rule_and_requires_confirmation(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = pathlib.Path(tmp)
@@ -881,6 +968,8 @@ class GuardianTests(unittest.TestCase):
                     helper._firewall_action('port-deny', '198.51.100.8', '198.51.100.8', 0, '22', 'tcp')
                 with self.assertRaisesRegex(ValueError, 'Port oder Transportprotokoll'):
                     helper._firewall_action('port-deny', '203.0.113.25', '198.51.100.8', 0, '70000', 'tcp')
+                with self.assertRaisesRegex(ValueError, 'Ungueltige Portregeldauer'):
+                    helper._firewall_action('port-deny', '203.0.113.25', '198.51.100.8', 7200, '22', 'tcp')
 
     def test_guardian_firewall_expiry_scheduler_unbans_only_due_guardian_rules(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -953,8 +1042,11 @@ class GuardianTests(unittest.TestCase):
         with mock.patch.object(helper, 'firewall_action', return_value={'ok': True}) as action, \
                 mock.patch.object(helper, 'respond', return_value=0):
             self.assertEqual(helper.main(['firewall-action', 'port-allow', '203.0.113.25',
+                                          '198.51.100.8', '2222', 'tcp', '86400']), 0)
+            action.assert_called_with('port-allow', '203.0.113.25', '198.51.100.8', 86400, '2222', 'tcp')
+            self.assertEqual(helper.main(['firewall-action', 'port-deny', '203.0.113.25',
                                           '198.51.100.8', '2222', 'tcp']), 0)
-            action.assert_called_with('port-allow', '203.0.113.25', '198.51.100.8', 0, '2222', 'tcp')
+            action.assert_called_with('port-deny', '203.0.113.25', '198.51.100.8', 0, '2222', 'tcp')
             self.assertEqual(helper.main(['firewall-action', 'port-remove', '77']), 0)
             action.assert_called_with('port-remove', '77', '', 0, '', '')
 

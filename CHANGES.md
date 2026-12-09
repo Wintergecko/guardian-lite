@@ -1,3 +1,12 @@
+## 0.28.66 – Zeitbegrenzte Plesk-Portregeln
+
+- Ergaenzt 1h/24h/7d Laufzeiten fuer Guardian-Portfreigaben und Portsperren.
+- Ablaufzeiten werden erst nach Plesks bestaetigtem Aenderungsablauf gespeichert; der Stundentask entfernt bis zu zehn faellige Guardian-IP- oder Portregeln je Lauf.
+- Portregeln werden bei automatischer Entfernung nochmals anhand des Guardian-Regelnamens und der aktuellen numerischen Plesk-ID verifiziert; fremde Regeln bleiben unberuehrt.
+- Behebt die Anzeige „Modus unbekannt“ bei der Plesk-Ausgabe `[waf-rule-engine]` mit Status in der Folgezeile; die Anzeige erkennt jetzt die echte Serverantwort `on`, `off` oder `DetectionOnly`.
+- Synchronisiert Erweiterungs-, UI-Paket-, Cache-, Dokumentations- und Release-Version auf 0.28.66.
+- Auf `server.gz590.eu` wurden in diesem Schritt keine Firewallregeln geaendert; die Plesk-Kernelwirkung der neuen Portlaufzeiten bleibt live unverifiziert.
+
 ## 0.28.65 – Baseline-Herkunft und Anacron-Pruefung
 
 - Zeigt bei Good-File-Baselines den sauberen Quellscan und die ausdrueckliche Administratorfreigabe; reparierte Funde nennen Baseline-ID und Good-File-SHA-256.

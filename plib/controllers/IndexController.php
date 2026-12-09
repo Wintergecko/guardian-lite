@@ -3,10 +3,28 @@
 class IndexController extends pm_Controller_Action
 {
     protected $_accessLevel = 'admin';
-    private const GUARDIAN_VERSION = '0.28.65';
+    private const GUARDIAN_VERSION = '0.28.66';
     private const LAST_MALWARE_ACTION_KEY = 'guardian_malware_last_action_v1';
     private const DEFAULT_UPDATE_REPO = 'Wintergecko/guardian-lite';
     private const LAST_UPDATE_KEY = 'guardian_update_last_check_v1';
+
+    public static function parseWafEngineMode($output)
+    {
+        if (!is_string($output)) {
+            return 'unknown';
+        }
+        $patterns = [
+            '/\[\s*waf[-_ ]rule[-_ ]engine\s*\]\s*(on|off|detection[-_ ]?only)\b/i',
+            '/(?:waf[-_ ]rule[-_ ]engine|rule[-_ ]engine|mode|modus)\s*[:=]\s*(on|off|detection[-_ ]?only)\b/i',
+        ];
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $output, $match)) {
+                $mode = strtolower(str_replace(['-', '_', ' '], '', $match[1]));
+                return in_array($mode, ['on', 'off', 'detectiononly'], true) ? $mode : 'unknown';
+            }
+        }
+        return 'unknown';
+    }
 
     public function init()
     {
@@ -404,10 +422,7 @@ class IndexController extends pm_Controller_Action
                 throw new RuntimeException(trim((string)$result['stderr']));
             }
             $output = trim((string)$result['stdout']);
-            $this->view->waf = ['detail' => $output, 'mode' => 'unknown'];
-            if (preg_match('/(?:waf[-_ ]rule[-_ ]engine|rule[-_ ]engine)\s*[:=]\s*(on|off|detectiononly)/i', $output, $m)) {
-                $this->view->waf['mode'] = strtolower($m[1]);
-            }
+            $this->view->waf = ['detail' => $output, 'mode' => self::parseWafEngineMode($output)];
         } catch (Exception $e) {
             $this->view->wafError = $e->getMessage();
         }
@@ -1015,12 +1030,15 @@ class IndexController extends pm_Controller_Action
             } elseif (in_array($operation, ['port-allow', 'port-deny'], true)) {
                 $port = (string)$request->getPost('port', '');
                 $protocol = (string)$request->getPost('protocol', '');
+                $ttl = (string)$request->getPost('ttl', '0');
                 if (!preg_match('/^[1-9][0-9]{0,4}$/D', $port) || (int)$port > 65535 ||
-                    !in_array($protocol, ['tcp', 'udp'], true)) {
-                    throw new pm_Exception('Port oder Transportprotokoll ungueltig.');
+                    !in_array($protocol, ['tcp', 'udp'], true) ||
+                    !in_array($ttl, ['0', '3600', '86400', '604800'], true)) {
+                    throw new pm_Exception('Port, Transportprotokoll oder Regeldauer ungueltig.');
                 }
                 $arguments[] = $port;
                 $arguments[] = $protocol;
+                $arguments[] = $ttl;
             }
             $this->finishAction($arguments,
                 'Plesk-Firewall-Aenderung wurde gestartet.');

@@ -1,4 +1,12 @@
-# Guardian Lite v0.28.65 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.66 – Sicherheitsmodell und Grenzen
+
+## 0.28.66 – Zeitbegrenzte Firewall-Portregeln
+
+- IP-Sperren und Port-Allow-/Deny-Regeln koennen dauerhaft oder fuer 1 Stunde, 24 Stunden beziehungsweise 7 Tage laufen.
+- Die Ablaufmetadaten werden erst gespeichert, wenn das Guardian-Regelinventar die Plesk-Aenderung im bestaetigten Ablauf verifiziert.
+- Der Scheduler entfernt faellige Eintraege einzeln, begrenzt auf zehn je Lauf. Portregeln werden nur ueber eine aktuell gelistete Guardian-Regel-ID entfernt; Plesk bestaetigt auch diese Aenderung oder rollt sie zurueck.
+- Der Scheduler laeuft stuendlich; das tatsaechliche Ende kann daher bis zu einer Stunde nach dem gewaehlten Zeitpunkt liegen. Nicht lesbare oder unvollstaendige Regelinventare blockieren automatische Aenderungen.
+- Dies ist keine Plesk-weite Allowlist-Prioritaet. Eine bereits vorhandene Guardian-Firewall-Schreibsperre bleibt wirksam; die zeitbegrenzte Ablaufbehandlung beweist weder Plesk-Regelprioritaet noch Paketfilterwirkung.
 
 ## 0.28.65 – Baseline-Herkunft und Anacron
 

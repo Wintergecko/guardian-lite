@@ -1,6 +1,6 @@
-# Weitere Features nach 0.28.65
+# Weitere Features nach 0.28.66
 
-Der umfassende Funktionsvergleich steht in [FUNKTIONSUEBERSICHT.md](FUNKTIONSUEBERSICHT.md). Ergaenzend zu den dortigen Funktionsluecken bleiben folgende eigenstaendige Guardian-Verbesserungen offen:
+Der umfassende Funktionsvergleich steht in [FUNKTIONSUEBERSICHT.md](FUNKTIONSUEBERSICHT.md) und im Imunify360-spezifischen [Paritaetsabgleich](IMUNIFY360_PARITY.md). Ergaenzend zu den dortigen Funktionsluecken bleiben folgende eigenstaendige Guardian-Verbesserungen offen:
 
 Diese Punkte sind Vorschlaege aus der Code- und Ablaufpruefung, keine bereits implementierten Funktionen.
 
@@ -8,7 +8,7 @@ Diese Punkte sind Vorschlaege aus der Code- und Ablaufpruefung, keine bereits im
 |---|---|---|
 | Hoch | Hersteller-Pruefsummen weiterer CMS | Joomla-Core-Teilpruefung mit unabhängiger, nicht signierter Drittanbieter-Hashliste ist umgesetzt; WordPress-Core, WordPress.org-Plugins und passende Theme-Archive geprueft. Offizielle/signierte Joomla-/Magento-Quellen, Magento-Pruefung und signierte Good-File-Pakete fehlen. Keine automatische Reparatur aus Pruefergebnissen |
 | Hoch | CMS-Datenbankreinigung mit sicherem Backup und Rollback | Read-only ClamAV-Streams fuer WordPress/Joomla/Magento; Herstellersignaturen, Datenbankbereinigung, Backup und Rollback fehlen |
-| Hoch | Plesk-weite priorisierte Allowlist und Greylist | Guardian-IP-Ausnahmen verhindern nur kuenftige Guardian-Sperren; sie schalten keine Firewall frei. Eine echte Whitelist-Prioritaet und Greylist brauchen einen dokumentierten Plesk-Mechanismus und Integrationstests gegen Systemrichtlinien |
+| Hoch | Plesk-weite priorisierte Allowlist und Greylist | Guardian-IP-Ausnahmen verhindern nur kuenftige Guardian-Sperren; sie schalten keine Firewall frei. Zeitbegrenzte Guardian-Portregeln sind in v0.28.66 umgesetzt; eine echte Whitelist-Prioritaet und Greylist brauchen einen dokumentierten Plesk-Mechanismus und Integrationstests gegen Systemrichtlinien |
 | Hoch | Baseline-/Backup-Aufbewahrung und Speicheranzeige | Speicheranzeige, manuelle Aufbewahrungsvorschau mit bestaetigter Einmal-Bereinigung und 128-MiB-Baseline-Quote je Domain umgesetzt. Die UI zeigt Quellscan, Adminfreigabe sowie Baseline-ID und Good-File-Hash reparierter Dateien. Backups ausserhalb der verwalteten PHP-/WAF-Metadaten fehlen |
 | Hoch | Cronjob-Regelausbau und Verifikation | Read-only Heuristiken plus optionale lokale ClamAV-Signaturen einschliesslich `/etc/anacrontab` sind umgesetzt; echte Plesk-Tests auf weiteren Distributionen fehlen |
 | Hoch | Echte Plesk-Testmatrix | Reproduzierbare VPS-Tests mit installierten Plesk-Versionen, Debian/Ubuntu/AlmaLinux und mehreren PHP-Handlern; aktuell nicht automatisiert nachgewiesen |
@@ -21,6 +21,8 @@ Diese Punkte sind Vorschlaege aus der Code- und Ablaufpruefung, keine bereits im
 | Mittel | Dateiwache fuer groessere Installationen | Watch-Budget je Domain, Abdeckungs-/Heartbeat-Anzeige, persistenter Watch-Neuaufbau und sofort eingereihter Vollscan nach bis zu drei Queue-Ueberlaeufen pro Stunde umgesetzt; danach bleibt der Status eingeschraenkt. fanotify und groessere Abdeckung fehlen |
 | Niedrig | Benachrichtigungen/Webhooks | Ereignisse in vorhandene Betriebswerkzeuge integrieren; Geheimnisse und Zielhosts strikt begrenzen |
 | Erledigt | Admin-Tool-Erkennung ausbauen | v0.28.63 ergaenzt phpPgAdmin, SQL Buddy, SQLiteManager und phpLDAPadmin mit versionierten Installationspfaden sowie positiven und negativen Fixtures. Die begrenzte read-only Erkennung loescht oder repariert keine Datei. |
+| Erledigt | Zeitbegrenzte Plesk-Portregeln | v0.28.66 ergaenzt 1h/24h/7d Laufzeiten fuer Guardian-Port-Allow-/Deny-Regeln. Die Frist wird nach Plesk-Bestaetigung gespeichert und der stuendliche Scheduler entfernt nur verifizierte Guardian-Portregeln per numerischer Plesk-ID; der Ablauf kann bis zu einer Stunde nach Fristende erfolgen. |
+| Erledigt | ModSecurity-Modusanzeige | v0.28.66 liest Plesks `[waf-rule-engine]`-Abschnittsausgabe mit Status in der Folgezeile; `on`, `off` und `DetectionOnly` werden geparst und mit Format-Fixtures abgesichert. |
 
 Lokaler signaturgebundener RapidScan-Cache, gestreamte ClamAV-Datenbankscans fuer WordPress/Joomla/Magento und ein lokaler Cron-Datei-Signaturscan sind umgesetzt. Die Datenbank- und Cron-Scans veraendern keine Inhalte. Sichere Datenbank-Backups und Rollback vor einer kuenftigen Bereinigung fehlen. Ein proprietaerer AI-Bolit-Nachbau ist nicht vorgesehen. Cloud-Hash-Reputation benoetigt eine eigene Datenschutz-/Anbieterfreigabe. Eine Firewall-Allowlist benoetigt zuerst Plesk-Regelprioritaetstests, damit Freigaben Deny-Regeln sicher uebersteuern.
 
