@@ -17,7 +17,8 @@ SOURCE = pathlib.Path(__file__).resolve().parents[1] / 'sbin/guardian-helper'
 
 
 def functions():
-    names = {'fail2ban_verify_ip', 'manual_ban', 'firewall_verify_pending', '_firewall_action'}
+    names = {'fail2ban_verify_ip', 'manual_ban', 'firewall_verify_pending',
+             'firewall_check_conflicting_service', '_firewall_action'}
     parsed = ast.parse(SOURCE.read_text(encoding='utf-8'))
     module = ast.Module(body=[node for node in parsed.body
                              if isinstance(node, ast.FunctionDef) and node.name in names], type_ignores=[])

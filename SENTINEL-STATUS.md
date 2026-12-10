@@ -5,7 +5,7 @@ Plesk-Erweiterung `guardian-lite`. Der gesamte Entwicklungsauftrag mit zwoelf
 vollstaendigen Modulen ist noch nicht abgeschlossen. Eine Produktionsfreigabe
 auf Ubuntu 24.04 oder Debian mit Plesk wurde in dieser Sitzung nicht nachgewiesen.
 
-## In 0.28.76 ergänzt
+## In 0.28.75 ergänzt
 
 - Das Firewall-Menü trennt „Alle Sperrlisten“ und „Fail2Ban · globale Defaults“. Beide Punkte öffnen jeweils die passende Ansicht.
 

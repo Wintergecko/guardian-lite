@@ -1,6 +1,8 @@
 # Funktionsuebersicht und Roadmap fuer Guardian Lite
 
-Stand: Version 0.28.76 (2026-12-09). Grundlage sind oeffentliche Produktdokumentationen vergleichbarer Komplettschutz-Suiten und der aktuelle Guardian-Code. Dieses Dokument trennt vorhandene Guardian-Funktionen von echter Funktionsgleichheit und externen Abhaengigkeiten.
+Stand: Version 0.28.76 (2026-12-10). Grundlage sind die [Imunify360-Funktionsdokumentation](https://docs.imunify360.com/features/) und der aktuelle Guardian-Code.
+
+Der Vergleich gilt für diesen Release-Zweig. Scanprofile, flexible Scanintervalle und die pausierbare Warteschlange liegen separat im Entwicklungszweig `codex/guardian-features-0_28_56`. Die gemeinsame Integration steht aus.
 
 ## Kurzfassung
 
