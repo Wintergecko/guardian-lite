@@ -589,6 +589,8 @@ class GuardianTests(unittest.TestCase):
 
     def test_global_debug_labels_cover_module_actions_without_logging_targets(self):
         self.assertEqual(helper.debug_action_stage(['scan-start', 'example.com']), 'scan-start')
+        self.assertEqual(helper.debug_action_stage(['scan-queue-pause']), 'scan-queue-pause')
+        self.assertEqual(helper.debug_action_stage(['scan-queue-resume']), 'scan-queue-resume')
         self.assertEqual(helper.debug_action_stage(['firewall-action', 'ban', '198.51.100.8']), 'firewall-ban')
         self.assertEqual(helper.debug_action_stage(['ip-action', 'ssh', '198.51.100.8', 'unban']), 'fail2ban-unban')
         self.assertEqual(helper.debug_action_stage(['firewall-action', 'ban', '198.51.100.8']),

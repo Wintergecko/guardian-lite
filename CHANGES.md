@@ -1,3 +1,10 @@
+## 0.28.77 – Scanprofile und Warteschlangensteuerung
+
+- Führt Standard- und Niedrige-Last-Profile für manuelle ClamAV-Scans ein. Teilscans werden sichtbar ausgewiesen.
+- Startet Scans für ausgewählte oder alle gehosteten Domains und ordnet sie der gemeinsamen Warteschlange zu.
+- Die Warteschlange kann pausiert und fortgesetzt werden. Laufende Scans bleiben aktiv.
+- Die reguläre Planung bleibt je Domain auf 24 Stunden, 7 Tage oder 30 Tage einstellbar.
+
 ## 0.28.76 – Plesk-Regeln und einmalige Aktionsmeldungen
 
 - Unterstützte benutzerdefinierte Eingangsregeln lassen sich anhand ihrer Plesk-ID bearbeiten. Guardian prüft den zuletzt geladenen Regelstand und nutzt Plesks Bestätigung mit Zeitlimit.

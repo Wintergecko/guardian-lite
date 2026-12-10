@@ -1,4 +1,4 @@
-# Guardian Lite v0.28.76 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.77 – Sicherheitsmodell und Grenzen
 
 ## 0.28.76 – Bearbeitung bestehender Plesk-Regeln
 

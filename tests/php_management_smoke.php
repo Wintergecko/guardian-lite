@@ -30,6 +30,24 @@ class pm_ApiCli {
     public static $calls = [];
     public static function callSbin($command, $args, $mode, $env = [], $stdin = '') {
         self::$calls[] = [$command, $args, $env, $stdin];
+        if ($command === 'guardian-helper' && $args === ['scan-start-many']) {
+            $request = json_decode($stdin, true);
+            $domains = is_array($request) ? ($request['domains'] ?? []) : [];
+            $profile = is_array($request) ? ($request['profile'] ?? '') : '';
+            $jobs = [];
+            foreach (is_array($domains) ? $domains : [] as $index => $domain) {
+                $jobs[] = ['id' => str_pad(dechex($index + 1), 32, '0', STR_PAD_LEFT),
+                    'domain' => $domain, 'status' => 'queued', 'duplicate' => false, 'scan_profile' => $profile];
+            }
+            return ['code' => 0, 'stdout' => json_encode(['ok' => true,
+                'requested' => count($jobs), 'enqueued' => count($jobs), 'duplicates' => 0,
+                'scan_profile' => $profile, 'jobs' => $jobs])];
+        }
+        if ($command === 'guardian-helper' && in_array($args, [['scan-queue-pause'], ['scan-queue-resume']], true)) {
+            $paused = $args[0] === 'scan-queue-pause';
+            return ['code' => 0, 'stdout' => json_encode(['ok' => true,
+                'paused' => $paused, 'queue' => ['paused' => $paused]])];
+        }
         $request = json_decode($stdin, true);
         $result = (($request['action'] ?? '') === 'audit-export')
             ? ['ok' => true, 'entries' => [], 'bytes' => 0] : ['message' => 'Saved'];
@@ -265,7 +283,11 @@ $view->management = ['handlers' => [['version' => '8.3', 'sha256' => str_repeat(
             'queued_at' => '2026-11-05T11:00:00+00:00', 'started_at' => '2026-11-05T11:00:05+00:00'],
         ['id' => str_repeat('3', 32), 'domain' => 'example.com', 'trigger' => 'manual', 'status' => 'error',
             'queued_at' => '2026-11-05T09:00:00+00:00', 'started_at' => '2026-11-05T09:00:01+00:00',
-            'finished_at' => '2026-11-05T09:00:03+00:00', 'error' => 'Scan-Fehler: clamscan nicht gefunden']]];
+            'finished_at' => '2026-11-05T09:00:03+00:00', 'error' => 'Scan-Fehler: clamscan nicht gefunden'],
+        ['id' => str_repeat('4', 32), 'domain' => 'shop.example.com', 'trigger' => 'manual', 'status' => 'partial',
+            'scan_profile' => 'low-impact', 'queued_at' => '2026-11-05T12:00:00+00:00',
+            'started_at' => '2026-11-05T12:00:01+00:00', 'finished_at' => '2026-11-05T12:04:00+00:00',
+            'infected' => 0, 'limits_exceeded' => 1, 'warning' => 'Scan unvollstaendig wegen Limit']]];
 $view->managementError = '';
 $view->managementResult = [];
 $view->domains = ['example.com'];
@@ -291,6 +313,9 @@ checkManagement(strpos($html, '<strong>Nur Erkennung</strong>') !== false && str
 checkManagement(strpos($html, 'Guardian-Moduldiagnose') !== false, 'Management tab lacks module-wide debug controls');
 checkManagement(strpos($html, 'guardian-job-table') !== false && strpos($html, '<span class="guardian-state is-good">Abgeschlossen</span>') !== false, 'Job status table lacks finished badge');
 checkManagement(strpos($html, 'Scan-Fehler: clamscan nicht gefunden') !== false && strpos($html, '<span class="guardian-state is-bad">Fehler</span>') !== false, 'Job status table lacks error details');
+checkManagement(strpos($html, '<span class="guardian-state is-warn">Teilweise geprueft</span>') !== false &&
+    strpos($html, 'Niedrige Last') !== false && strpos($html, 'Scan unvollstaendig wegen Limit') !== false,
+    'Partial scan profile and warning are not rendered');
 checkManagement(strpos($html, 'data-guardian-scan-running') !== false, 'Running job lacks progress bar');
 checkManagement(strpos($html, 'Guardian-Debugging einschalten') !== false, 'Management tab lacks global debug toggle');
 checkManagement(strpos($html, 'Keine Guardian-Regel konfiguriert') !== false, 'WAF state is not human readable');
@@ -374,4 +399,36 @@ checkManagement(($controller->response->headers['Content-Disposition'] ?? '') ==
     'attachment; filename="guardian-config-audit.json"' &&
     (json_decode($controller->response->body, true)['ok'] ?? false),
     'Audit export was not delivered as verified uncached JSON');
+$controller->request->post = ['csrf' => 'test-token', 'domains' => ['example.com'], 'profile' => 'low-impact'];
+try { $controller->scanBulkAction(); } catch (ManagementRedirect $e) {
+    checkManagement(strpos($e->getMessage(), '#guardian-tab-malware') !== false,
+        'Global scan did not return to the malware tab');
+}
+$bulkCall = pm_ApiCli::$calls[count(pm_ApiCli::$calls) - 1];
+checkManagement($bulkCall[0] === 'guardian-helper' && $bulkCall[1] === ['scan-start-many'] &&
+    json_decode($bulkCall[3], true) === ['domains' => ['example.com'], 'profile' => 'low-impact'],
+    'Global scan targets were not passed as bounded helper stdin JSON');
+$bulkResult = json_decode(pm_Settings::$data['guardian_malware_last_action_v1'], true);
+checkManagement(!empty($bulkResult['ok']) && strpos($bulkResult['message'], '1 Domains: 1 neu eingereiht') !== false,
+    'Global scan confirmation did not match the helper response');
+$controller->request->post = ['csrf' => 'test-token', 'mode' => 'pause'];
+try { $controller->scanQueueControlAction(); } catch (ManagementRedirect $e) {
+    checkManagement(strpos($e->getMessage(), '#guardian-tab-malware') !== false,
+        'Queue pause did not return to the malware tab');
+}
+$queuePauseCall = pm_ApiCli::$calls[count(pm_ApiCli::$calls) - 1];
+checkManagement($queuePauseCall[0] === 'guardian-helper' && $queuePauseCall[1] === ['scan-queue-pause'],
+    'Queue pause did not reach the fixed helper action');
+$beforeInvalidProfile = count(pm_ApiCli::$calls);
+$controller->request->post = ['csrf' => 'test-token', 'domains' => ['example.com'], 'profile' => 'unbounded'];
+try { $controller->scanBulkAction(); throw new RuntimeException('Invalid scan profile was accepted'); }
+catch (pm_Exception $e) {}
+checkManagement(count(pm_ApiCli::$calls) === $beforeInvalidProfile,
+    'Invalid scan profile reached the privileged helper');
+$beforeInvalidBulk = count(pm_ApiCli::$calls);
+$controller->request->post = ['csrf' => 'test-token', 'domains' => ['untrusted.example']];
+try { $controller->scanBulkAction(); throw new RuntimeException('Unknown domain was accepted for a global scan'); }
+catch (pm_Exception $e) {}
+checkManagement(count(pm_ApiCli::$calls) === $beforeInvalidBulk,
+    'Unknown global scan domain reached the privileged helper');
 echo "Management controller and template smoke: OK\n";

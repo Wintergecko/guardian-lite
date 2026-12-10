@@ -2,12 +2,14 @@
 import importlib.machinery
 import importlib.util
 import gzip
+import io
 import json
 import os
 import pathlib
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 PATH = pathlib.Path(__file__).resolve().parents[1] / 'sbin' / 'guardian-helper'
@@ -18,6 +20,83 @@ loader.exec_module(h)
 
 
 class NewFeatureTests(unittest.TestCase):
+    def test_scan_resource_profiles_define_bounded_clamav_arguments(self):
+        standard = h.scan_profile_config('standard')
+        low_impact = h.scan_profile_config('low-impact')
+        self.assertEqual((standard['nice'], standard['cpu_seconds'], standard['max_scansize_mb']), (10, 1800, 150))
+        self.assertEqual((low_impact['nice'], low_impact['cpu_seconds'], low_impact['max_scansize_mb']), (19, 900, 75))
+        standard_args = h.clam_scan_args('/usr/bin/clamscan', 'standard')
+        low_impact_args = h.clam_scan_args('/usr/bin/clamscan', 'low-impact')
+        self.assertIn('--alert-exceeds-max=yes', standard_args)
+        self.assertIn('--max-filesize=10M', low_impact_args)
+        self.assertIn('--max-files=5000', low_impact_args)
+        self.assertNotIn('--max-scantime', ' '.join(standard_args + low_impact_args))
+        with self.assertRaises(ValueError):
+            h.scan_profile_config('unbounded')
+
+    def test_scan_queue_pause_blocks_dispatch_and_resume_starts_oldest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir(mode=0o700)
+            jobid = 'a' * 32
+            h.write_json(root / 'jobs' / (jobid + '.json'), {
+                'id': jobid, 'domain': 'example.com', 'trigger': 'manual', 'status': 'queued',
+                'started_at': h.utc_now(), 'epoch': time.time(), 'findings': []})
+            h.write_json(root / 'scan-queue.json', {'jobs': [jobid]})
+            lock_fds = []
+
+            def open_scan_lock():
+                fd = os.open(os.devnull, os.O_RDONLY)
+                lock_fds.append(fd)
+                return fd
+
+            with mock.patch.object(h, 'ROOT', root), \
+                 mock.patch.object(h.os, 'geteuid', return_value=0, create=True), \
+                 mock.patch.object(h, 'lock_scan', side_effect=open_scan_lock), \
+                 mock.patch.object(h.subprocess, 'Popen', return_value=mock.Mock(pid=123)) as spawn:
+                paused = h.scan_queue_set_paused(True)
+                self.assertTrue(paused['paused'])
+                blocked = h.dispatch_next_scan()
+                self.assertEqual(blocked['reason'], 'paused')
+                self.assertEqual(h.queued_jobs(), [jobid])
+                spawn.assert_not_called()
+                resumed = h.scan_queue_set_paused(False)
+                self.assertFalse(resumed['paused'])
+                started = h.dispatch_next_scan()
+                self.assertEqual(started['id'], jobid)
+                self.assertTrue(h.scan_queue_status()['paused'] is False)
+                spawn.assert_called_once()
+            for fd in lock_fds:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    def test_corrupt_scan_queue_control_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            root.mkdir(mode=0o700, exist_ok=True)
+            control = root / 'scan-queue-control.json'
+            control.write_text('{broken', encoding='utf-8')
+            control.chmod(0o600)
+            with mock.patch.object(h, 'ROOT', root):
+                status = h.scan_queue_status()
+            self.assertTrue(status['paused'])
+            self.assertIn('ungueltig', status['pause_error'])
+
+    def test_limit_exceeded_clamav_findings_are_not_malware_or_ignored(self):
+        with tempfile.TemporaryDirectory() as temp:
+            docroot = pathlib.Path(temp)
+            findings = h.findings_from_log(docroot,
+                str(docroot) + '/large.zip: Heuristics.Limits.Exceeded.MaxScanSize FOUND\n'
+                + str(docroot) + '/many-files.zip: Heuristics.Limits.Exceeded.MaxFiles FOUND\n')
+            self.assertEqual(len(findings), 2)
+            self.assertTrue(all(item['state'] == 'limit_exceeded' for item in findings))
+            self.assertTrue(all('fingerprint' not in item for item in findings))
+            with mock.patch.object(h, 'ignored_hash_set', return_value={'a' * 64}):
+                self.assertEqual(h.annotate_ignored_findings('example.com', findings), 0)
+            self.assertFalse(findings[0]['ignored'])
+
     def test_scan_queue_is_fifo_and_dispatches_only_one_worker(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
@@ -80,6 +159,99 @@ class NewFeatureTests(unittest.TestCase):
                 h.write_json(root / 'scan-queue.json', {'jobs': full_ids})
                 with self.assertRaisesRegex(ValueError, 'Warteschlange voll'):
                     h.enqueue_scan('overflow.example.com', 'manual')
+
+    def test_bulk_scan_jobs_enqueue_atomically_and_report_existing_domains(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir()
+            existing = 'a' * 32
+            h.write_json(root / 'jobs' / (existing + '.json'), {
+                'id': existing, 'domain': 'already.example.com', 'trigger': 'manual',
+                'status': 'queued', 'started_at': h.utc_now(), 'epoch': time.time(), 'findings': []})
+            h.write_json(root / 'scan-queue.json', {'jobs': [existing]})
+            with mock.patch.object(h, 'ROOT', root), mock.patch.object(h, 'prepare_dir'):
+                result = h.enqueue_scans(['already.example.com', 'new.example.com'], 'global-manual')
+                self.assertEqual(h.queued_jobs(), [existing, result[1]['id']])
+                self.assertEqual(result[0]['status'], 'queued')
+                self.assertTrue(result[0]['duplicate'])
+                self.assertFalse(result[1]['duplicate'])
+                self.assertEqual(h.load_job(result[1]['id'])['trigger'], 'global-manual')
+
+    def test_bulk_scan_queue_capacity_rejects_without_partial_jobs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir()
+            ids = []
+            for index in range(h.MAX_SCAN_QUEUE):
+                jobid = '%032x' % (index + 1)
+                ids.append(jobid)
+                h.write_json(root / 'jobs' / (jobid + '.json'), {
+                    'id': jobid, 'domain': 'd%d.example.com' % index, 'trigger': 'manual',
+                    'status': 'queued', 'started_at': h.utc_now(), 'epoch': time.time(), 'findings': []})
+            h.write_json(root / 'scan-queue.json', {'jobs': ids})
+            with mock.patch.object(h, 'ROOT', root), mock.patch.object(h, 'prepare_dir'):
+                with self.assertRaisesRegex(ValueError, 'Warteschlange voll'):
+                    h.enqueue_scans(['overflow.example.com'], 'global-manual')
+                self.assertEqual(h.queued_jobs(), ids)
+                self.assertEqual(len(list((root / 'jobs').glob('*.json'))), h.MAX_SCAN_QUEUE)
+
+    def test_bulk_scan_cleans_up_job_and_log_if_log_initialization_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir()
+            original_open = os.open
+            original_close = os.close
+            opened_log = []
+
+            def open_and_record(path, flags, *args, **kwargs):
+                fd = original_open(path, flags, *args, **kwargs)
+                if str(path).endswith('.log'):
+                    opened_log.append(fd)
+                return fd
+
+            def close_and_fail_once(fd):
+                original_close(fd)
+                if opened_log and fd == opened_log[0]:
+                    opened_log.pop(0)
+                    raise OSError('injected log close failure')
+
+            with mock.patch.object(h, 'ROOT', root), \
+                 mock.patch.object(h, 'prepare_dir'), \
+                 mock.patch.object(h.os, 'open', side_effect=open_and_record), \
+                 mock.patch.object(h.os, 'close', side_effect=close_and_fail_once):
+                with self.assertRaisesRegex(OSError, 'injected log close failure'):
+                    h.enqueue_scans(['example.com'], 'global-manual')
+            self.assertEqual(list((root / 'jobs').iterdir()), [])
+            self.assertFalse((root / 'scan-queue.json').exists())
+
+    def test_global_scan_validates_targets_before_atomic_enqueue(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'jobs').mkdir()
+            with mock.patch.object(h, 'ROOT', root), \
+                 mock.patch.object(h.os, 'geteuid', return_value=0), \
+                 mock.patch.object(h, 'prepare_dir'), \
+                 mock.patch.object(h, 'binary', return_value='/usr/bin/clamscan'), \
+                 mock.patch.object(h, 'site_docroot', return_value=(root, 1000, 1000)) as docroot, \
+                 mock.patch.object(h, 'dispatch_next_scan', return_value={'started': False, 'reason': 'busy'}):
+                result = h.scan_start_many(['one.example.com', 'two.example.com'])
+            self.assertEqual(result['requested'], 2)
+            self.assertEqual(result['enqueued'], 2)
+            self.assertEqual(result['duplicates'], 0)
+            self.assertEqual([item['status'] for item in result['jobs']], ['queued', 'queued'])
+            self.assertEqual(docroot.call_args_list, [mock.call('one.example.com'), mock.call('two.example.com')])
+            with mock.patch.object(h, 'ROOT', root):
+                self.assertEqual(h.queued_jobs(), [item['id'] for item in result['jobs']])
+
+    def test_scan_start_many_cli_reads_bounded_json_from_stdin(self):
+        output = io.StringIO()
+        with mock.patch.object(h.sys, 'stdin', io.StringIO('{"domains":["one.example.com"],"profile":"low-impact"}')), \
+             mock.patch.object(h, 'scan_start_many', return_value={'ok': True, 'requested': 1}) as start_many, \
+             redirect_stdout(output):
+            code = h._main(['scan-start-many'])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.getvalue())['requested'], 1)
+        start_many.assert_called_once_with(['one.example.com'], 'low-impact')
 
     def test_hourly_scheduler_enqueues_every_due_domain(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -383,10 +555,51 @@ class NewFeatureTests(unittest.TestCase):
                  mock.patch.object(h, 'site_docroot', return_value=(root, os.getuid(), os.getgid())), \
                  mock.patch.object(h.os, 'geteuid', return_value=0):
                 self.assertEqual(h.schedules(), {})
-                self.assertTrue(h.schedule_set('example.com', 'on')['enabled'])
+                h.write_json(root / 'schedule.json', {'domains': {'legacy.example.com': {'enabled': True}}})
+                self.assertEqual(h.schedules()['legacy.example.com']['interval_hours'], 24)
+                configured = h.schedule_set('example.com', 'on', '168')
+                self.assertTrue(configured['enabled'])
+                self.assertEqual(configured['interval_hours'], 168)
                 self.assertIn('example.com', h.schedules())
+                self.assertEqual(h.schedules()['example.com']['interval_hours'], 168)
+                with self.assertRaises(ValueError):
+                    h.schedule_set('example.com', 'on', '48')
                 self.assertFalse(h.schedule_set('example.com', 'off')['enabled'])
                 self.assertNotIn('example.com', h.schedules())
+
+    def test_scheduler_respects_weekly_interval(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            recent = (h.datetime.datetime.now(h.datetime.timezone.utc)
+                      - h.datetime.timedelta(days=2)).isoformat()
+            history = [{'domain': 'weekly.example.com', 'trigger': 'schedule', 'started_at': recent}]
+            patches = [
+                mock.patch.object(h, 'ROOT', root),
+                mock.patch.object(h.os, 'geteuid', return_value=0),
+                mock.patch.object(h, 'prepare_dir'),
+                mock.patch.object(h, 'firewall_expiry_tick', return_value={'remaining_due': 0}),
+                mock.patch.object(h, 'alert_queue_process'),
+                mock.patch.object(h, 'dispatch_next_scan', return_value={'started': False}),
+                mock.patch.object(h, 'schedules', return_value={
+                    'weekly.example.com': {'enabled': True, 'interval_hours': 168}}),
+                mock.patch.object(h, 'watch_changes'),
+                mock.patch.object(h, 'monitor_config', return_value={}),
+                mock.patch.object(h, 'prune_reports'),
+                mock.patch.object(h, 'history', side_effect=lambda limit=30: history),
+                mock.patch.object(h, 'site_docroot'),
+                mock.patch.object(h, 'scan_start', return_value={'ok': True}),
+                mock.patch.object(h, 'queued_jobs', return_value=[]),
+                mock.patch.object(h, 'scan_queue_status', return_value={'count': 0}),
+            ]
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], \
+                 patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], \
+                 patches[12] as start, patches[13], patches[14]:
+                h.scheduled_tick()
+                start.assert_not_called()
+                history[0]['started_at'] = (h.datetime.datetime.now(h.datetime.timezone.utc)
+                                            - h.datetime.timedelta(days=8)).isoformat()
+                h.scheduled_tick()
+                start.assert_called_once_with('weekly.example.com', 'schedule')
 
     def test_manual_ban_requires_valid_jail_and_ip(self):
         state = {'banned': False}

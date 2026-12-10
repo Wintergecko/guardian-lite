@@ -12,6 +12,10 @@ $blockedGeo = isset($services['blocked_ip_geo']) && is_array($services['blocked_
 $management = is_array($this->management) ? $this->management : [];
 $managementResult = is_array($this->managementResult ?? null) ? $this->managementResult : [];
 $scan = is_array($this->scan) ? $this->scan : null;
+$scanProfiles = [
+    'standard' => ['label' => 'Standard', 'summary' => 'Nice 10 · CPU 30 min · Laufzeit 60 min · max. 25 MiB je Datei · max. 150 MiB Scanmenge · 10.000 Dateien · Tiefe 16'],
+    'low-impact' => ['label' => 'Niedrige Last', 'summary' => 'Nice 19 · CPU 15 min · Laufzeit 60 min · max. 10 MiB je Datei · max. 75 MiB Scanmenge · 5.000 Dateien · Tiefe 12'],
+];
 $waf = is_array($this->waf) ? $this->waf : [];
 $mode = isset($waf['mode']) ? $waf['mode'] : 'unknown';
 $history = is_array($this->history) ? $this->history : [];
@@ -102,13 +106,13 @@ $action = static function ($name) use ($esc) {
     return $esc(pm_Context::getBaseUrl() . 'index/' . $name);
 };
 ?>
-<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>css/guardian.css?v=0.28.76" />
-<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>sentinel/sentinel.css?v=0.28.76" />
+<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>css/guardian.css?v=0.28.77" />
+<link rel="stylesheet" href="<?= $esc($this->baseUrl) ?>sentinel/sentinel.css?v=0.28.77" />
 <div class="guardian">
   <header class="guardian-hero">
     <div>
       <div class="guardian-kicker">LINUX VPS · PLESK OBSIDIAN</div>
-      <h1>Sentinel Security <span>v0.28.76</span></h1>
+      <h1>Sentinel Security <span>v0.28.77</span></h1>
       <p>Sicherheitsverwaltung für Plesk Obsidian</p>
     </div>
     <span class="guardian-tag">Administratorbereich</span>
@@ -373,11 +377,20 @@ $action = static function ($name) use ($esc) {
       <p>Die in Plesk hinterlegten Document-Roots werden mit ClamAV unter der Website-UID geprueft. Scans laufen einzeln mit niedriger CPU-Prioritaet; faellige manuelle und geplante Auftraege warten FIFO in einer begrenzten Warteschlange.</p>
       <p class="guardian-small">ClamAV kann Malware uebersehen. Vor Quarantaene einen Snapshot erstellen: dabei wird die Datei aus der laufenden Website entfernt. Good-File-Reparatur muss separat pro Domain freigegeben werden.</p>
       <?php $scanQueue = is_array($this->scanQueue ?? null) ? $this->scanQueue : ['count' => 0, 'jobs' => []]; ?>
-      <p class="guardian-small" role="status">Wartende Scans: <strong><?= $esc($scanQueue['count'] ?? 0) ?></strong> / <?= $esc($scanQueue['limit'] ?? 100) ?>.</p>
+      <div class="guardian-formline" role="status">
+        <p>Warteschlange: <strong><?= !empty($scanQueue['paused']) ? 'Pausiert' : 'Aktiv' ?></strong> · Wartende Scans: <strong><?= $esc($scanQueue['count'] ?? 0) ?></strong> / <?= $esc($scanQueue['limit'] ?? 100) ?></p>
+        <form class="guardian-formline" method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'scan-queue-control')) ?>">
+          <input type="hidden" name="csrf" value="<?= $esc($this->csrf) ?>" />
+          <button type="submit" name="mode" value="<?= !empty($scanQueue['paused']) ? 'resume' : 'pause' ?>" class="guardian-small-button"><?= !empty($scanQueue['paused']) ? 'Warteschlange fortsetzen' : 'Warteschlange pausieren' ?></button>
+        </form>
+      </div>
+      <p class="guardian-small">Pausieren laesst einen bereits laufenden Scan fertig werden; alle weiteren Auftraege bleiben eingereiht. Geplante und manuelle Scans werden waehrenddessen angenommen.</p>
+      <?php if (!empty($scanQueue['pause_error'])): ?><p class="guardian-alert"><?= $esc($scanQueue['pause_error']) ?></p><?php endif; ?>
       <?php if (!empty($scanQueue['jobs'])): ?>
-        <div class="guardian-scroll"><table><thead><tr><th>Wartende Domain</th><th>Ausloeser</th><th>Eingereiht</th></tr></thead><tbody>
+        <div class="guardian-scroll"><table><thead><tr><th>Wartende Domain</th><th>Ausloeser</th><th>Ressourcenprofil</th><th>Eingereiht</th></tr></thead><tbody>
         <?php foreach ($scanQueue['jobs'] as $queuedScan): ?>
-          <tr><td><?= $esc($queuedScan['domain'] ?? '') ?></td><td><?= ($queuedScan['trigger'] ?? '') === 'schedule' ? 'Zeitplan' : ((($queuedScan['trigger'] ?? '') === 'monitor-overflow') ? 'Watcher-Wiederherstellung' : 'Manuell') ?></td><td><?= $esc($queuedScan['queued_at'] ?? '') ?></td></tr>
+          <?php $queuedProfile = $scanProfiles[$queuedScan['scan_profile'] ?? 'standard'] ?? $scanProfiles['standard']; ?>
+          <tr><td><?= $esc($queuedScan['domain'] ?? '') ?></td><td><?= ($queuedScan['trigger'] ?? '') === 'schedule' ? 'Zeitplan' : ((($queuedScan['trigger'] ?? '') === 'global-manual') ? 'Globaler Auftrag' : ((($queuedScan['trigger'] ?? '') === 'monitor-overflow') ? 'Watcher-Wiederherstellung' : 'Manuell')) ?></td><td><?= $esc($queuedProfile['label']) ?></td><td><?= $esc($queuedScan['queued_at'] ?? '') ?></td></tr>
         <?php endforeach; ?>
         </tbody></table></div>
       <?php endif; ?>
@@ -391,8 +404,30 @@ $action = static function ($name) use ($esc) {
           </select>
           <button type="submit" <?= empty($this->domains) || empty($clam['installed']) ? 'disabled' : '' ?>>Jetzt scannen</button>
         </div>
+        <label for="guardian-scan-profile">Ressourcenprofil</label>
+        <select name="profile" id="guardian-scan-profile" aria-describedby="guardian-scan-profile-help">
+          <option value="standard">Standard</option><option value="low-impact">Niedrige Last</option>
+        </select>
+        <p class="guardian-small" id="guardian-scan-profile-help">Standard: <?= $esc($scanProfiles['standard']['summary']) ?>. Niedrige Last: <?= $esc($scanProfiles['low-impact']['summary']) ?>. Die Scanmenge ist kein globales RAM-Limit des Servers.</p>
         <p class="guardian-small" id="guardian-domain-selection" aria-live="polite">Ausgewaehlte Domain: <strong id="guardian-domain-selection-value">Keine</strong></p>
         <?php if (empty($clam['installed'])): ?><p class="guardian-alert">ClamAV ist nicht installiert. Du kannst Domains auswaehlen, aber erst nach Installation von ClamAV scannen.</p><?php endif; ?>
+      </form>
+      <h3>Globaler Scanauftrag</h3>
+      <p class="guardian-small">Prueft eine gezielte Mehrfachauswahl oder alle gehosteten Domains. Maximal 100 Domains je Auftrag. Reicht der freie Platz in der FIFO-Warteschlange nicht aus, wird kein Teilauftrag angelegt.</p>
+      <form method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'scan-bulk')) ?>">
+        <input type="hidden" name="csrf" value="<?= $esc($this->csrf) ?>" />
+        <label for="guardian-global-domains">Domains fuer den Auftrag</label>
+        <select name="domains[]" id="guardian-global-domains" multiple size="5" aria-describedby="guardian-global-scan-help" <?= empty($this->domains) ? 'disabled' : '' ?>>
+          <?php foreach ($this->domains as $domain): ?><option value="<?= $esc($domain) ?>"><?= $esc($domain) ?></option><?php endforeach; ?>
+        </select>
+        <p class="guardian-small" id="guardian-global-scan-help">Mehrere Domains mit Strg- oder Command-Klick auswaehlen; alternativ „Alle gehosteten Domains“ aktivieren.</p>
+        <label for="guardian-global-scan-profile">Ressourcenprofil</label>
+        <select name="profile" id="guardian-global-scan-profile" aria-describedby="guardian-global-scan-profile-help">
+          <option value="standard">Standard</option><option value="low-impact">Niedrige Last</option>
+        </select>
+        <p class="guardian-small" id="guardian-global-scan-profile-help"><?= $esc($scanProfiles['standard']['summary']) ?>. Niedrige Last: <?= $esc($scanProfiles['low-impact']['summary']) ?>. Die Scanmenge ist kein globales RAM-Limit des Servers.</p>
+        <label><input type="checkbox" name="all_domains" value="1" /> Alle gehosteten Domains</label>
+        <button type="submit" <?= empty($this->domains) || empty($clam['installed']) ? 'disabled' : '' ?>>Auswahl scannen</button>
       </form>
       <h3>Automatische Scans</h3>
       <p class="guardian-small">Opt-in und Intervall pro Domain: taeglich, woechentlich oder alle 30 Tage. Der Plesk-Scheduler prueft stuendlich und reiht faellige Scans FIFO ein; der Start kann dadurch bis zu eine Stunde spaeter erfolgen. Guardian fuehrt nie parallele Vollscans aus; maximal 100 Auftraege koennen warten.</p>
@@ -429,7 +464,11 @@ $action = static function ($name) use ($esc) {
       <?php if (!$scan): ?>
         <p>Es wurde noch kein Scan ausgefuehrt.</p>
       <?php else: ?>
-        <p><strong><?= $esc(isset($scan['domain']) ? $scan['domain'] : '–') ?></strong> · <strong><?= $esc(isset($scan['status']) ? $scan['status'] : '–') ?></strong></p>
+        <?php $reportProfile = $scanProfiles[$scan['scan_profile'] ?? 'standard'] ?? $scanProfiles['standard'];
+          $reportStatusLabels = ['queued' => 'Wartet', 'starting' => 'Startet', 'running' => 'Laeuft', 'finished' => 'Abgeschlossen', 'partial' => 'Teilweise geprueft', 'error' => 'Fehler', 'interrupted' => 'Unterbrochen'];
+          $reportStatus = (string)($scan['status'] ?? ''); ?>
+        <p><strong><?= $esc(isset($scan['domain']) ? $scan['domain'] : '–') ?></strong> · <strong><?= $esc($reportStatusLabels[$reportStatus] ?? ($reportStatus !== '' ? $reportStatus : '–')) ?></strong></p>
+        <p>Ressourcenprofil: <strong><?= $esc($reportProfile['label']) ?></strong> · <?= $esc($reportProfile['summary']) ?>. Die Scanmenge ist kein globales RAM-Limit des Servers.</p>
         <p><?= ($scan['status'] ?? '') === 'queued' ? 'Eingereiht' : 'Start' ?>: <?= $esc(isset($scan['queued_at']) && ($scan['status'] ?? '') === 'queued' ? $scan['queued_at'] : (isset($scan['started_at']) ? $scan['started_at'] : '–')) ?> · Ende: <?= $esc(isset($scan['finished_at']) ? $scan['finished_at'] : '–') ?></p>
         <?php $scanActive = in_array($scan['status'] ?? '', ['queued', 'starting', 'running'], true); ?>
         <?php if ($scanActive): ?>
@@ -440,7 +479,7 @@ $action = static function ($name) use ($esc) {
             ? 'Der Scan wartet, bis vorherige Auftraege abgeschlossen sind. Diese Anzeige aktualisiert sich automatisch.'
             : 'ClamAV meldet waehrend des Laufs keinen Prozentwert. Laufzeit seit ' . $esc($scan['started_at'] ?? '–') . '; die Anzeige aktualisiert sich automatisch.' ?></p>
         <?php endif; ?>
-        <?php if (isset($scan['infected'])): ?><div class="guardian-state <?= (int)$scan['infected'] === 0 ? 'is-good' : 'is-warn' ?>">Verifizierte Funde: <?= $esc($scan['infected']) ?></div><?php endif; ?>
+        <?php if (isset($scan['infected'])): ?><div class="guardian-state <?= $reportStatus === 'finished' && (int)$scan['infected'] === 0 ? 'is-good' : 'is-warn' ?>">Verifizierte Malware-Funde: <?= $esc($scan['infected']) ?><?php if (!empty($scan['limits_exceeded'])): ?> · Ressourcenlimits ueberschritten: <?= $esc($scan['limits_exceeded']) ?><?php endif; ?></div><?php endif; ?>
         <?php if (!empty($scan['ignored'])): ?><p>Davon mit administrativer SHA-256-Ignore-Regel markiert: <?= $esc($scan['ignored']) ?>. Die Datei wurde trotzdem gescannt.</p><?php endif; ?>
         <?php if (!empty($scan['rapid_scan']) && is_array($scan['rapid_scan'])): $rapid = $scan['rapid_scan']; ?><p>RapidScan: <?= $esc($rapid['cached_clean'] ?? 0) ?> unveraenderte Dateien uebersprungen, <?= $esc($rapid['files_scanned'] ?? 0) ?> erneut geprueft. <?= $esc($rapid['note'] ?? '') ?></p><?php endif; ?>
         <?php if (!empty($scan['error'])): ?><p class="guardian-alert"><?= $esc($scan['error']) ?></p><?php endif; ?>
@@ -455,7 +494,7 @@ $action = static function ($name) use ($esc) {
                 $findingHash = $finding['fingerprint']['sha256'] ?? '';
                 $findingGlobalIgnored = (is_string($findingHash) && in_array($findingHash, $currentGlobalIgnoreHashes, true)) || (($finding['ignore_scope'] ?? '') === 'global');
                 $findingIgnored = !empty($finding['ignored']) || $findingGlobalIgnored || (is_string($findingHash) && in_array($findingHash, $currentIgnoreHashes, true)); ?>
-              <td><?= $findingIgnored ? ($findingGlobalIgnored ? 'Global ignoriert (SHA-256)' : 'Domain ignoriert (SHA-256)') : $esc($finding['state']) ?></td>
+              <td><?= ($finding['state'] ?? '') === 'limit_exceeded' ? 'Ressourcenlimit ueberschritten; keine Malware-Einstufung' : ($findingIgnored ? ($findingGlobalIgnored ? 'Global ignoriert (SHA-256)' : 'Domain ignoriert (SHA-256)') : $esc($finding['state'])) ?></td>
               <td>
                 <?php if (in_array($finding['state'], ['found', 'quarantined'], true) && !$findingIgnored): ?>
                   <?php $isFound = $finding['state'] === 'found'; ?>
@@ -837,7 +876,7 @@ $action = static function ($name) use ($esc) {
     </section>
   </div>
   <section class="guardian-card guardian-lower guardian-settings-area" id="guardian-updater">
-    <h2>GitHub-Updater · v0.28.76</h2>
+    <h2>GitHub-Updater · v0.28.77</h2>
     <p>Nur oeffentliche GitHub-Releases. Ein Update wird <strong>niemals automatisch installiert</strong>.
        Die Plesk-Administration muss es bestaetigen; die SHA-256-Pruefsumme wird vor der Installation geprueft.</p>
     <p class="guardian-alert">Vor jedem Update: VPS-Snapshot erstellen und Release-Quellcode pruefen.
@@ -1057,7 +1096,7 @@ $action = static function ($name) use ($esc) {
       </section>
     </main>
   </div>
-  <script src="<?= $esc($this->baseUrl) ?>js/guardian-tabs.js?v=0.28.76" defer></script>
-  <script src="<?= $esc($this->baseUrl) ?>sentinel/sentinel.js?v=0.28.76" defer></script>
+  <script src="<?= $esc($this->baseUrl) ?>js/guardian-tabs.js?v=0.28.77" defer></script>
+  <script src="<?= $esc($this->baseUrl) ?>sentinel/sentinel.js?v=0.28.77" defer></script>
   <footer class="guardian-foot">Eigenstaendige Open-Source-Extension, nicht mit Plesk oder Drittanbieter-Schutzprodukten verbunden. PHP-Runtime- und HTTP-Rate-Limit-Policies muessen separat aktiviert werden. Keine DDoS-Garantie. Automatische Reparatur nur nach ausdruecklicher Baseline-Freigabe und Aktivierung.</footer>
 </div>

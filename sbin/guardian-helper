@@ -83,6 +83,16 @@ MAX_CROWDSEC_DECISIONS = 50
 MAX_HISTORY = 30
 MAX_FINDINGS = 50
 MAX_SCAN_QUEUE = 100
+MAX_SCAN_BATCH_DOMAINS = 100
+MAX_SCAN_BATCH_BYTES = 65536
+SCAN_RESOURCE_PROFILES = {
+    'standard': {'nice': 10, 'cpu_seconds': 1800, 'wall_seconds': 3600,
+                 'max_filesize_mb': 25, 'max_scansize_mb': 150, 'max_files': 10000,
+                 'max_recursion': 16},
+    'low-impact': {'nice': 19, 'cpu_seconds': 900, 'wall_seconds': 3600,
+                   'max_filesize_mb': 10, 'max_scansize_mb': 75, 'max_files': 5000,
+                   'max_recursion': 12},
+}
 SCAN_INTERVAL_HOURS = (24, 168, 720)
 MAX_ADMIN_TOOL_FILES = 5000
 MAX_ADMIN_TOOL_ENTRIES = 10000
@@ -2720,10 +2730,12 @@ def watch_worker(domain):
                 if not recovery:
                     recovery_error = 'Vollscan-Bericht nach dem Queue-Ueberlauf fehlt.'
                     recovery_scan_id = ''
-                elif recovery.get('status') in ('finished', 'error', 'interrupted'):
+                elif recovery.get('status') in ('finished', 'partial', 'error', 'interrupted'):
                     if recovery.get('status') == 'finished':
                         if not recovery_error.startswith('Zu viele Queue-Ueberlaeufe'):
                             recovery_error = ''
+                    elif recovery.get('status') == 'partial':
+                        recovery_error = 'Vollscan nach dem Queue-Ueberlauf war unvollstaendig.'
                     else:
                         recovery_error = 'Vollscan nach dem Queue-Ueberlauf wurde nicht abgeschlossen.'
                     recovery_scan_id = ''
@@ -2927,48 +2939,153 @@ def queued_jobs():
         if isinstance(values, list) else []
 
 
+def scan_profile_config(profile):
+    if not isinstance(profile, str) or profile not in SCAN_RESOURCE_PROFILES:
+        raise ValueError('Unbekanntes Malware-Scan-Ressourcenprofil.')
+    return dict(SCAN_RESOURCE_PROFILES[profile])
+
+
+def scan_queue_control():
+    path = ROOT / 'scan-queue-control.json'
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return {'paused': False, 'error': ''}
+    except OSError:
+        return {'paused': True, 'error': 'Warteschlangenstatus nicht lesbar; Scans bleiben aus Sicherheitsgruenden pausiert.'}
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or
+            info.st_mode & 0o077 or info.st_size > 4096):
+        return {'paused': True, 'error': 'Warteschlangenstatus ungueltig; Scans bleiben aus Sicherheitsgruenden pausiert.'}
+    try:
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+        with os.fdopen(fd, 'rb') as control_file:
+            current = os.fstat(control_file.fileno())
+            if (not stat.S_ISREG(current.st_mode) or current.st_uid != 0 or current.st_nlink != 1 or
+                    current.st_mode & 0o077 or current.st_size > 4096):
+                raise ValueError('Unsafe queue control file')
+            data = json.loads(control_file.read(4097).decode('utf-8'))
+    except (OSError, ValueError, UnicodeError):
+        return {'paused': True, 'error': 'Warteschlangenstatus ungueltig; Scans bleiben aus Sicherheitsgruenden pausiert.'}
+    if not isinstance(data, dict) or set(data) != {'paused'} or type(data.get('paused')) is not bool:
+        return {'paused': True, 'error': 'Warteschlangenstatus ungueltig; Scans bleiben aus Sicherheitsgruenden pausiert.'}
+    return {'paused': data['paused'], 'error': ''}
+
+
+def scan_queue_set_paused(paused):
+    if os.geteuid() != 0 or type(paused) is not bool:
+        raise ValueError('Ungueltige Malware-Scan-Warteschlangenaktion.')
+    prepare_dir()
+    lockfd = queue_lock()
+    try:
+        write_json(ROOT / 'scan-queue-control.json', {'paused': paused}, 4096)
+    finally:
+        os.close(lockfd)
+    control = scan_queue_control()
+    if control['paused'] != paused or control['error']:
+        raise ValueError('Malware-Scan-Warteschlangenstatus konnte nicht bestaetigt werden.')
+    return {'ok': True, 'paused': paused, 'queue': scan_queue_status()}
+
+
 def scan_queue_status():
+    control = scan_queue_control()
     pending = []
     for jobid in queued_jobs():
         item = read_scan(jobid, include_output=False)
         if item and item.get('status') == 'queued':
             pending.append({'id': jobid, 'domain': item.get('domain', ''),
                             'queued_at': item.get('queued_at', item.get('started_at', '')),
-                            'trigger': item.get('trigger', 'manual')})
-    return {'count': len(pending), 'jobs': pending[:MAX_HISTORY], 'limit': MAX_SCAN_QUEUE}
+                            'trigger': item.get('trigger', 'manual'),
+                            'scan_profile': item.get('scan_profile', 'standard')})
+    return {'count': len(pending), 'jobs': pending[:MAX_HISTORY], 'limit': MAX_SCAN_QUEUE,
+            'paused': control['paused'], 'pause_error': control['error']}
 
 
-def enqueue_scan(domain, trigger):
-    """Persist a bounded serial scan job; never run two directory scans at once."""
+def enqueue_scans(domains, trigger, profile='standard'):
+    """Atomically enqueue a bounded set of serial scan jobs."""
+    budget = scan_profile_config(profile)
+    if (not isinstance(domains, list) or not domains or len(domains) > MAX_SCAN_BATCH_DOMAINS or
+            trigger not in ('manual', 'schedule', 'monitor-overflow', 'global-manual') or
+            any(not valid_domain(domain) for domain in domains) or len(set(domains)) != len(domains)):
+        raise ValueError('Ungueltige Domain-Auswahl fuer Scan-Auftrag.')
     prepare_dir()
     lockfd = queue_lock()
     try:
+        active = {}
         for item in history(limit=None):
-            if item.get('domain') == domain and item.get('status') in ('starting', 'running'):
-                return {'ok': True, 'id': item['id'], 'status': 'running', 'duplicate': True}
+            if item.get('domain') in domains and item.get('status') in ('starting', 'running'):
+                active.setdefault(item['domain'], item)
         ids = queued_jobs()
+        queued = {}
+        valid_ids = []
         for jobid in ids:
             item = load_job(jobid)
-            if item and item.get('status') == 'queued' and item.get('domain') == domain:
-                return {'ok': True, 'id': jobid, 'status': 'queued', 'duplicate': True}
-        ids = [jobid for jobid in ids
-               if (load_job(jobid) or {}).get('status') == 'queued']
-        if len(ids) >= MAX_SCAN_QUEUE:
+            if item and item.get('status') == 'queued':
+                valid_ids.append(jobid)
+                if item.get('domain') in domains:
+                    queued.setdefault(item['domain'], item)
+        ids = valid_ids
+        pending = [domain for domain in domains if domain not in active and domain not in queued]
+        if len(ids) + len(pending) > MAX_SCAN_QUEUE:
             raise ValueError('Scan-Warteschlange voll (%d Auftraege). Bitte spaeter erneut versuchen.' % MAX_SCAN_QUEUE)
-        jobid = uuid.uuid4().hex
-        queued_at = utc_now()
-        job = {'id': jobid, 'domain': domain, 'trigger': trigger, 'status': 'queued',
-               'queued_at': queued_at, 'started_at': queued_at,
-               'epoch': time.time(), 'pid': None, 'findings': []}
-        save_job(job)
-        logfd = os.open(str(ROOT / 'jobs' / (jobid + '.log')),
-                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
-        os.close(logfd)
-        ids.append(jobid)
-        write_json(ROOT / 'scan-queue.json', {'jobs': ids})
-        return {'ok': True, 'id': jobid, 'status': 'queued', 'duplicate': False}
+        results = {}
+        created_ids = []
+        for domain in domains:
+            existing = active.get(domain)
+            if existing:
+                results[domain] = {'id': existing['id'], 'domain': domain,
+                                   'status': 'running', 'duplicate': True,
+                                   'scan_profile': existing.get('scan_profile', 'standard')}
+            elif domain in queued:
+                results[domain] = {'id': queued[domain]['id'], 'domain': domain,
+                                   'status': 'queued', 'duplicate': True,
+                                   'scan_profile': queued[domain].get('scan_profile', 'standard')}
+        created = []
+        try:
+            for domain in pending:
+                jobid = uuid.uuid4().hex
+                job_path = ROOT / 'jobs' / (jobid + '.json')
+                log_path = ROOT / 'jobs' / (jobid + '.log')
+                while job_path.exists() or log_path.exists():
+                    jobid = uuid.uuid4().hex
+                    job_path = ROOT / 'jobs' / (jobid + '.json')
+                    log_path = ROOT / 'jobs' / (jobid + '.log')
+                queued_at = utc_now()
+                job = {'id': jobid, 'domain': domain, 'trigger': trigger, 'status': 'queued',
+                       'scan_profile': profile, 'resource_budget': budget,
+                       'queued_at': queued_at, 'started_at': queued_at,
+                       'epoch': time.time(), 'pid': None, 'findings': []}
+                write_json(job_path, job)
+                created.append(job_path)
+                logfd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                                getattr(os, 'O_NOFOLLOW', 0), 0o600)
+                created.append(log_path)
+                os.close(logfd)
+                ids.append(jobid)
+                created_ids.append(jobid)
+                results[domain] = {'id': jobid, 'domain': domain,
+                                   'status': 'queued', 'duplicate': False, 'scan_profile': profile}
+            write_json(ROOT / 'scan-queue.json', {'jobs': ids})
+        except Exception:
+            for path in created:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            raise
+        if created_ids:
+            try:
+                write_json(ROOT / 'latest.json', {'id': created_ids[-1]})
+            except OSError:
+                # The queue is committed; dispatch_next_scan will refresh this pointer on start.
+                pass
+        return [results[domain] for domain in domains]
     finally:
         os.close(lockfd)
+
+
+def enqueue_scan(domain, trigger, profile='standard'):
+    """Compatibility wrapper for one bounded serial scan job."""
+    return enqueue_scans([domain], trigger, profile)[0]
 
 
 def dispatch_next_scan():
@@ -2981,6 +3098,9 @@ def dispatch_next_scan():
     try:
         qfd = queue_lock()
         try:
+            control = scan_queue_control()
+            if control['paused']:
+                return {'started': False, 'reason': 'paused', 'error': control['error']}
             ids = queued_jobs()
             selected = None
             remaining = []
@@ -3031,7 +3151,8 @@ def history(limit=MAX_HISTORY):
             entry = read_scan(jobid, include_output=False)
             if entry:
                 records.append({k: entry.get(k) for k in
-                                ('id', 'domain', 'status', 'started_at', 'finished_at', 'infected', 'ignored', 'trigger')})
+                                ('id', 'domain', 'status', 'started_at', 'finished_at', 'infected', 'ignored', 'trigger',
+                                 'scan_profile', 'limits_exceeded', 'warning')})
         return records
     except OSError:
         return []
@@ -3094,21 +3215,48 @@ def lock_scan(blocking=False):
     return fd
 
 
-def scan_start(domain, trigger='manual'):
+def scan_start(domain, trigger='manual', profile='standard'):
     if os.geteuid() != 0:
         raise ValueError('Root-Rechte fuer den Plesk-Helfer erforderlich.')
     if trigger not in ('manual', 'schedule') or not valid_domain(domain):
         raise ValueError('Ungueltiger Scan-Auftrag.')
+    scan_profile_config(profile)
     if not binary(CLAM_PATHS):
         raise ValueError('ClamAV fehlt. Bitte clamscan installieren.')
     site_docroot(domain)
-    queued = enqueue_scan(domain, trigger)
+    queued = enqueue_scan(domain, trigger, profile)
     started = dispatch_next_scan()
     result = {'ok': True, 'id': queued['id'],
-              'status': 'running' if queued.get('status') == 'running' or started.get('id') == queued['id'] else 'queued'}
+              'status': 'running' if queued.get('status') == 'running' or started.get('id') == queued['id'] else 'queued',
+              'scan_profile': queued.get('scan_profile', profile), 'requested_scan_profile': profile}
     if queued.get('duplicate'):
         result['duplicate'] = True
     return result
+
+
+def scan_start_many(domains, profile='standard'):
+    """Queue selected Plesk domains as one bounded, all-or-none request."""
+    if os.geteuid() != 0:
+        raise ValueError('Root-Rechte fuer den Plesk-Helfer erforderlich.')
+    scan_profile_config(profile)
+    if not isinstance(domains, list) or not domains or len(domains) > MAX_SCAN_BATCH_DOMAINS:
+        raise ValueError('Bitte 1 bis %d gehostete Domains auswaehlen.' % MAX_SCAN_BATCH_DOMAINS)
+    if not binary(CLAM_PATHS):
+        raise ValueError('ClamAV fehlt. Bitte clamscan installieren.')
+    for domain in domains:
+        if not valid_domain(domain):
+            raise ValueError('Ungueltige Domain-Auswahl fuer Scan-Auftrag.')
+        site_docroot(domain)
+    jobs = enqueue_scans(domains, 'global-manual', profile)
+    started = dispatch_next_scan()
+    if started.get('id'):
+        for item in jobs:
+            if item['id'] == started['id']:
+                item['status'] = 'running'
+    return {'ok': True, 'requested': len(jobs),
+            'enqueued': sum(1 for item in jobs if not item['duplicate']),
+            'duplicates': sum(1 for item in jobs if item['duplicate']), 'scan_profile': profile,
+            'jobs': jobs}
 
 
 def safe_relative(relative):
@@ -3168,7 +3316,14 @@ def findings_from_log(docroot, logtext):
         if not safe_relative(relative) or relative in seen:
             continue
         seen.add(relative)
-        finding = {'path': relative, 'signature': match.group(2), 'state': 'found'}
+        is_limit = match.group(2).startswith('Heuristics.Limits.Exceeded.')
+        finding = {'path': relative, 'signature': match.group(2),
+                   'state': 'limit_exceeded' if is_limit else 'found'}
+        if is_limit:
+            findings.append(finding)
+            if len(findings) >= MAX_FINDINGS:
+                break
+            continue
         try:
             meta, dirfd, _ = file_metadata(docroot, relative)
             os.close(dirfd)
@@ -3348,6 +3503,9 @@ def annotate_ignored_findings(domain, findings):
     hashes = ignored_hash_set(domain)
     count = 0
     for finding in findings:
+        if finding.get('state') == 'limit_exceeded':
+            finding['ignored'] = False
+            continue
         fingerprint = finding.get('fingerprint')
         sha = fingerprint.get('sha256') if isinstance(fingerprint, dict) else None
         finding['ignored'] = isinstance(sha, str) and sha in hashes
@@ -3357,14 +3515,25 @@ def annotate_ignored_findings(domain, findings):
     return count
 
 
-def drop_privileges(uid, gid, cpu_limit=1800):
+def drop_privileges(uid, gid, nice_level=10, cpu_limit=1800):
     os.setgroups([])
     os.setgid(gid)
     os.setuid(uid)
-    os.nice(10)
-    cpu_limit = max(1, min(1800, int(cpu_limit)))
+    os.nice(max(0, min(19, int(nice_level))))
+    cpu_limit = max(1, min(3600, int(cpu_limit)))
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
     resource.setrlimit(resource.RLIMIT_FSIZE, (5 * 1024 * 1024, 5 * 1024 * 1024))
+
+
+def clam_scan_args(program, profile):
+    budget = scan_profile_config(profile)
+    return [program, '--infected', '--no-summary', '--follow-dir-symlinks=0',
+            '--follow-file-symlinks=0', '--cross-fs=no',
+            '--max-filesize=%dM' % budget['max_filesize_mb'],
+            '--max-scansize=%dM' % budget['max_scansize_mb'],
+            '--max-files=%d' % budget['max_files'],
+            '--max-recursion=%d' % budget['max_recursion'],
+            '--alert-exceeds-max=yes']
 
 
 def scan_cache_path(domain):
@@ -3561,6 +3730,25 @@ def scan_cache_list_file(docroot, paths):
         raise
 
 
+def partial_scan_details(domain, docroot, log_path):
+    findings = []
+    truncated = False
+    try:
+        log_size = log_path.stat().st_size
+        with log_path.open('rb') as log:
+            raw_log = log.read(5 * 1024 * 1024 + 1)
+        truncated = log_size > 5 * 1024 * 1024 or len(raw_log) > 5 * 1024 * 1024
+        findings = findings_from_log(docroot, raw_log[:5 * 1024 * 1024].decode('utf-8', 'replace'))
+        annotate_ignored_findings(domain, findings)
+    except OSError:
+        pass
+    return {'findings': findings,
+            'infected': sum(1 for item in findings if item.get('state') != 'limit_exceeded'),
+            'limits_exceeded': sum(1 for item in findings if item.get('state') == 'limit_exceeded'),
+            'ignored': sum(1 for item in findings if item.get('ignored')),
+            'warning': 'Scannerprotokoll abgeschnitten; Ergebnis unvollstaendig.' if truncated else ''}
+
+
 def scan_worker(domain, jobid, inherited_fd):
     if os.geteuid() != 0 or not JOB_ID.fullmatch(jobid) or inherited_fd < 3:
         return 2
@@ -3573,12 +3761,18 @@ def scan_worker(domain, jobid, inherited_fd):
         return 2
     scan.update(status='running', epoch=time.time(), pid=os.getpid())
     try:
+        profile = scan.get('scan_profile', 'standard')
+        budget = scan_profile_config(profile)
+        scan['resource_budget'] = budget
         path, uid, gid = site_docroot(domain)
         program = binary(CLAM_PATHS)
         if not program:
             raise RuntimeError('clamscan nicht gefunden.')
         save_job(scan)
-        signature = clam_scan_identity(program)
+        scanner_signature = clam_scan_identity(program)
+        signature = hashlib.sha256((scanner_signature + ':' + profile).encode('ascii')).hexdigest() \
+            if scanner_signature else None
+        profile_max_file_bytes = budget['max_filesize_mb'] * 1024 * 1024
         inventory, inventory_complete, inventory_reason = scan_file_inventory(path)
         cache_enabled = bool(signature and inventory_complete)
         old_cache = scan_cache_read(domain, signature) if cache_enabled else {}
@@ -3586,7 +3780,7 @@ def scan_worker(domain, jobid, inherited_fd):
         cache_hits = 0
         for relative, fingerprint in inventory.items():
             cacheable = (len(relative.encode('utf-8', 'replace')) <= MAX_SCAN_CACHE_PATH_BYTES and
-                         fingerprint['size'] <= MAX_SCAN_FILE_BYTES and fingerprint['nlink'] == 1)
+                         fingerprint['size'] <= profile_max_file_bytes and fingerprint['nlink'] == 1)
             if cache_enabled and cacheable and old_cache.get(relative) == fingerprint:
                 cache_hits += 1
             else:
@@ -3600,9 +3794,7 @@ def scan_worker(domain, jobid, inherited_fd):
         scan['rapid_scan'] = rapid_scan
         # Persist the pre-scan counts now so a running report can show them before ClamAV finishes.
         save_job(scan)
-        args = [program, '--infected', '--no-summary', '--follow-dir-symlinks=0',
-                '--follow-file-symlinks=0', '--cross-fs=no', '--max-filesize=25M',
-                '--max-scansize=150M', '--max-files=10000', '--max-recursion=16']
+        args = clam_scan_args(program, profile)
         list_path = None
         if cache_enabled:
             if cache_candidates:
@@ -3626,8 +3818,8 @@ def scan_worker(domain, jobid, inherited_fd):
             else:
                 with log_path.open('ab') as log:
                     done = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                          timeout=3600, cwd='/', check=False,
-                                          preexec_fn=lambda: drop_privileges(uid, gid),
+                                          timeout=budget['wall_seconds'], cwd='/', check=False,
+                                          preexec_fn=lambda: drop_privileges(uid, gid, budget['nice'], budget['cpu_seconds']),
                                           env={'PATH': '/usr/bin:/bin', 'LANG': 'C'})
         finally:
             if list_path:
@@ -3642,7 +3834,8 @@ def scan_worker(domain, jobid, inherited_fd):
         text = raw_log[:5 * 1024 * 1024].decode('utf-8', 'replace')
         findings = findings_from_log(path, text)
         logged_findings = sum(1 for line in text.splitlines() if line.endswith(' FOUND'))
-        if cache_enabled and done.returncode in (0, 1) and logged_findings == len(findings) and not log_truncated and not re.search(
+        limits_exceeded = sum(1 for item in findings if item.get('state') == 'limit_exceeded')
+        if cache_enabled and not limits_exceeded and done.returncode in (0, 1) and logged_findings == len(findings) and not log_truncated and not re.search(
                 r'(?im)^(?:WARNING:|ERROR:|LibClamAV Error:)', text):
             after_inventory, after_complete, _ = scan_file_inventory(path)
             if after_complete:
@@ -3650,7 +3843,7 @@ def scan_worker(domain, jobid, inherited_fd):
                 new_cache = {}
                 for relative, fingerprint in after_inventory.items():
                     if (len(relative.encode('utf-8', 'replace')) > MAX_SCAN_CACHE_PATH_BYTES or
-                            fingerprint['size'] > MAX_SCAN_FILE_BYTES or fingerprint['nlink'] != 1):
+                            fingerprint['size'] > profile_max_file_bytes or fingerprint['nlink'] != 1):
                         continue
                     before = inventory.get(relative)
                     if before != fingerprint or relative in infected_paths:
@@ -3665,27 +3858,44 @@ def scan_worker(domain, jobid, inherited_fd):
         admin_tools = admin_tool_candidates(path)
         ignored_count = annotate_ignored_findings(domain, findings)
         active_findings = [item for item in findings if item.get('state') == 'found' and not item.get('ignored')]
-        scan.update(status='finished' if done.returncode in (0, 1) else 'error',
-                    finished_at=utc_now(), infected=len(findings), ignored=ignored_count, findings=findings,
+        limited_output = bool(re.search(r'(?im)^(?:WARNING:|ERROR:|LibClamAV Error:)', text))
+        incomplete = bool(limits_exceeded or log_truncated or limited_output or
+                          (done.returncode == 1 and not findings) or done.returncode < 0)
+        final_status = 'partial' if incomplete else ('finished' if done.returncode in (0, 1) else 'error')
+        scan.update(status=final_status, finished_at=utc_now(),
+                    infected=sum(1 for item in findings if item.get('state') != 'limit_exceeded'),
+                    limits_exceeded=limits_exceeded, ignored=ignored_count, findings=findings,
                     admin_tools=admin_tools)
+        if limits_exceeded:
+            scan['warning'] = ('ClamAV hat %d Scan-Grenzwerte ueberschritten; das Ergebnis ist unvollstaendig, '
+                               'kein sauberer Abschluss.' % limits_exceeded)
+        elif done.returncode < 0:
+            scan['warning'] = 'ClamAV wurde durch ein Prozesslimit oder Signal beendet; das Ergebnis ist unvollstaendig.'
+        elif limited_output or (done.returncode == 1 and not findings):
+            scan['warning'] = 'ClamAV meldet eine unvollstaendige Pruefung; das Ergebnis ist kein sauberer Abschluss.'
+        elif log_truncated:
+            scan['warning'] = 'Scanner-Protokoll ueberschreitet 5 MiB; das Ergebnis ist unvollstaendig.'
         if admin_tools['findings']:
             incident_log('admin_tool_detected', 'warning', domain,
                          '%d bekannte Admin-Tool-Kandidaten gefunden; manuelle Pruefung empfohlen. Keine Datei wurde veraendert.' %
                          len(admin_tools['findings']))
-        if done.returncode == 1 and active_findings:
-            incident_log('malware_detected', 'critical', domain,
-                         'ClamAV meldet %d nicht ignorierte Funde (manuelle Pruefung erforderlich).' % len(active_findings))
         if done.returncode not in (0, 1):
             scan['error'] = 'ClamAV Scan-Fehler (Exit-Code %d).' % done.returncode
-        elif done.returncode == 1 and not findings:
-            scan['warning'] = 'ClamAV meldet Funde, aber Dateipfade konnten nicht sicher aufgeloest werden.'
     except subprocess.TimeoutExpired:
-        scan.update(status='error', error='Scan nach 60 Minuten abgebrochen.', finished_at=utc_now())
+        details = partial_scan_details(domain, path if 'path' in locals() else pathlib.Path('/'),
+                                       ROOT / 'jobs' / (jobid + '.log'))
+        scan.update(status='partial', **details, finished_at=utc_now())
+        scan['warning'] = 'Zeitbudget von %d Sekunden erreicht; das Scanergebnis ist unvollstaendig.' % \
+            int((scan.get('resource_budget') or SCAN_RESOURCE_PROFILES['standard'])['wall_seconds'])
     except Exception as exc:
         scan.update(status='error', error='Scan-Fehler: ' + str(exc)[:250], finished_at=utc_now())
     finally:
         save_job(scan)
         os.close(inherited_fd)
+    if scan.get('status') in ('finished', 'partial') and any(
+            item.get('state') == 'found' and not item.get('ignored') for item in scan.get('findings', [])):
+        incident_log('malware_detected', 'critical', domain,
+                     'ClamAV meldet nicht ignorierte Funde in Scan %s (manuelle Pruefung erforderlich).' % jobid[:12])
     dispatch_next_scan()
     if scan.get('status') == 'finished' and any(
             item.get('state') == 'found' and not item.get('ignored') for item in scan.get('findings', [])):
@@ -4234,8 +4444,28 @@ def _main(argv):
             return respond(alert_queue_process(force=True))
         if len(argv) == 2 and argv[0] == 'watch-worker':
             return watch_worker(argv[1])
-        if len(argv) == 2 and argv[0] == 'scan-start':
-            return respond(scan_start(argv[1]))
+        if len(argv) in (2, 3) and argv[0] == 'scan-start':
+            return respond(scan_start(argv[1], 'manual', argv[2] if len(argv) == 3 else 'standard'))
+        if argv == ['scan-queue-status']:
+            return respond({'ok': True, 'queue': scan_queue_status()})
+        if argv in (['scan-queue-pause'], ['scan-queue-resume']):
+            return respond(scan_queue_set_paused(argv[0] == 'scan-queue-pause'))
+        if argv == ['scan-start-many']:
+            payload = sys.stdin.read(MAX_SCAN_BATCH_BYTES + 1)
+            if len(payload.encode('utf-8')) > MAX_SCAN_BATCH_BYTES:
+                raise ValueError('Domain-Auswahl fuer Scan-Auftrag ist zu gross.')
+            try:
+                request = json.loads(payload)
+            except (TypeError, ValueError):
+                raise ValueError('Domain-Auswahl fuer Scan-Auftrag ist ungueltig.')
+            if isinstance(request, list):
+                domains, profile = request, 'standard'
+            elif (isinstance(request, dict) and set(request) == {'domains', 'profile'} and
+                    isinstance(request.get('profile'), str)):
+                domains, profile = request['domains'], request['profile']
+            else:
+                raise ValueError('Domain-Auswahl fuer Scan-Auftrag ist ungueltig.')
+            return respond(scan_start_many(domains, profile))
         if len(argv) in (3, 4) and argv[0] == 'schedule-set':
             return respond(schedule_set(argv[1], argv[2], argv[3] if len(argv) == 4 else 24))
         if argv == ['scheduled-tick']:
@@ -4308,7 +4538,8 @@ def debug_action_stage(argv):
         action = 'firewall-' + argv[1]
     elif action == 'ip-action' and len(argv) > 3:
         action = 'fail2ban-' + argv[3]
-    allowed = {'scheduled-tick', 'scan-start', 'report', 'monitor-set', 'alerts-set',
+    allowed = {'scheduled-tick', 'scan-start', 'scan-start-many', 'scan-queue-status',
+               'scan-queue-pause', 'scan-queue-resume', 'report', 'monitor-set', 'alerts-set',
                'alerts-test', 'alerts-retry', 'quarantine', 'restore', 'firewall-ban',
                'firewall-unban', 'firewall-port-allow', 'firewall-port-deny',
                'firewall-port-remove', 'firewall-allowlist-add', 'firewall-allowlist-remove',

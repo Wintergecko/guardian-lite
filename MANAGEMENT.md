@@ -1,4 +1,4 @@
-# Guardian Lite 0.28.76 – Schutzverwaltung und Plesk-Praxistest
+# Guardian Lite 0.28.77 – Schutzverwaltung und Plesk-Praxistest
 
 Der Turnstile-Anmeldeschutz bietet feste WordPress-, Joomla- und allgemeine Login-Profile. Waehle das Profil je Domain; bekannte API-Pfade und WordPress XML-RPC werden in den neuen Profilen nicht herausgefordert.
 
