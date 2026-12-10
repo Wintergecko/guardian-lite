@@ -1,3 +1,8 @@
+## 0.28.78 – ClamAV-Prozesslimit korrigiert
+
+- Stimmt das Dateigrößenlimit des Scan-Prozesses mit den ClamAV-Grenzen des gewählten Profils ab. ClamAV warnt dadurch bei regulären Scans nicht mehr vor einem zu niedrigen Prozesslimit.
+- Begrenzt gespeicherte Scanner-Ausgaben nach Abschluss oder Zeitüberschreitung auf 5 MiB. Ausgaben oberhalb dieser Grenze führen weiterhin zu einem Teilscan.
+
 ## 0.28.77 – Scanprofile und Warteschlangensteuerung
 
 - Führt Standard- und Niedrige-Last-Profile für manuelle ClamAV-Scans ein. Teilscans werden sichtbar ausgewiesen.

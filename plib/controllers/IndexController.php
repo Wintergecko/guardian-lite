@@ -3,7 +3,7 @@
 class IndexController extends pm_Controller_Action
 {
     protected $_accessLevel = 'admin';
-    private const GUARDIAN_VERSION = '0.28.77';
+    private const GUARDIAN_VERSION = '0.28.78';
     private const MAX_GLOBAL_SCAN_DOMAINS = 100;
     private const SCAN_PROFILES = ['standard', 'low-impact'];
     private const LAST_MALWARE_ACTION_KEY = 'guardian_malware_last_action_v1';

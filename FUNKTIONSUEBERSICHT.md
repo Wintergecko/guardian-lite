@@ -1,6 +1,6 @@
 # Funktionsuebersicht und Roadmap fuer Guardian Lite
 
-Stand: Version 0.28.77 (2026-12-10). Grundlage sind die [Imunify360-Funktionsdokumentation](https://docs.imunify360.com/features/) und der aktuelle Guardian-Code.
+Stand: Version 0.28.78 (2026-12-10). Grundlage sind die [Imunify360-Funktionsdokumentation](https://docs.imunify360.com/features/) und der aktuelle Guardian-Code.
 
 Der Vergleich gilt für diesen Release-Zweig. ClamAV bietet für manuelle Einzel- und Mehrfachscans ein Standardprofil und ein Profil für niedrige Last. Die gemeinsame Warteschlange lässt sich pausieren. Die Profile begrenzen die Scanarbeit. Serverweite RAM-Budgets und eine Ressourcensteuerung für andere Dienste fehlen.
 

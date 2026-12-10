@@ -3694,7 +3694,7 @@ def joomla_checksum_fetch(version):
     if not JOOMLA_VERSION.fullmatch(version):
         raise ValueError('Ungueltige Joomla-Version fuer die Pruefsummenabfrage.')
     url = 'https://getpanopticon.com/checksums/joomla/%s/sha256.json.gz' % version
-    request = urllib.request.Request(url, headers={'User-Agent': 'Guardian-Lite/0.28.77 joomla-integrity',
+    request = urllib.request.Request(url, headers={'User-Agent': 'Guardian-Lite/0.28.78 joomla-integrity',
                                                    'Accept': 'application/gzip'})
 
     class SameHostRedirects(urllib.request.HTTPRedirectHandler):

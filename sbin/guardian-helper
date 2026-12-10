@@ -3515,14 +3515,15 @@ def annotate_ignored_findings(domain, findings):
     return count
 
 
-def drop_privileges(uid, gid, nice_level=10, cpu_limit=1800):
+def drop_privileges(uid, gid, nice_level=10, cpu_limit=1800, file_limit_mb=5):
     os.setgroups([])
     os.setgid(gid)
     os.setuid(uid)
     os.nice(max(0, min(19, int(nice_level))))
     cpu_limit = max(1, min(3600, int(cpu_limit)))
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (5 * 1024 * 1024, 5 * 1024 * 1024))
+    file_limit = file_limit_mb * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))
 
 
 def clam_scan_args(program, profile):
@@ -3735,8 +3736,10 @@ def partial_scan_details(domain, docroot, log_path):
     truncated = False
     try:
         log_size = log_path.stat().st_size
-        with log_path.open('rb') as log:
+        with log_path.open('r+b') as log:
             raw_log = log.read(5 * 1024 * 1024 + 1)
+            if log_size > 5 * 1024 * 1024:
+                log.truncate(5 * 1024 * 1024)
         truncated = log_size > 5 * 1024 * 1024 or len(raw_log) > 5 * 1024 * 1024
         findings = findings_from_log(docroot, raw_log[:5 * 1024 * 1024].decode('utf-8', 'replace'))
         annotate_ignored_findings(domain, findings)
@@ -3819,7 +3822,10 @@ def scan_worker(domain, jobid, inherited_fd):
                 with log_path.open('ab') as log:
                     done = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                           timeout=budget['wall_seconds'], cwd='/', check=False,
-                                          preexec_fn=lambda: drop_privileges(uid, gid, budget['nice'], budget['cpu_seconds']),
+                                          # ClamAV checks RLIMIT_FSIZE against both engine limits.
+                                          preexec_fn=lambda: drop_privileges(
+                                              uid, gid, budget['nice'], budget['cpu_seconds'],
+                                              max(budget['max_filesize_mb'], budget['max_scansize_mb'])),
                                           env={'PATH': '/usr/bin:/bin', 'LANG': 'C'})
         finally:
             if list_path:
@@ -3828,8 +3834,10 @@ def scan_worker(domain, jobid, inherited_fd):
                 except OSError:
                     pass
         log_size = log_path.stat().st_size
-        with log_path.open('rb') as log:
+        with log_path.open('r+b') as log:
             raw_log = log.read(5 * 1024 * 1024 + 1)
+            if log_size > 5 * 1024 * 1024:
+                log.truncate(5 * 1024 * 1024)
         log_truncated = log_size > 5 * 1024 * 1024 or len(raw_log) > 5 * 1024 * 1024
         text = raw_log[:5 * 1024 * 1024].decode('utf-8', 'replace')
         findings = findings_from_log(path, text)

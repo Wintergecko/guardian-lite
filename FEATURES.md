@@ -1,4 +1,4 @@
-# Weitere Features nach 0.28.77
+# Weitere Features nach 0.28.78
 
 Der umfassende Funktionsvergleich steht in [FUNKTIONSUEBERSICHT.md](FUNKTIONSUEBERSICHT.md). Ergaenzend zu den dortigen Funktionsluecken bleiben folgende eigenstaendige Guardian-Verbesserungen offen:
 
