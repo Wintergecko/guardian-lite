@@ -18,6 +18,8 @@ type FirewallInventoryItem = {
   source: string;
   ports: string;
   class: string;
+  editable: boolean;
+  editToken: string;
 };
 
 type FirewallStatus = {
@@ -30,6 +32,7 @@ type FirewallStatus = {
   duplicatePolicyEntries: number;
   counts: { all: number; inputAllow: number; inputDeny: number; portAllow: number; portDeny: number };
   inventory: FirewallInventoryItem[];
+  pending: { state: string; action?: string; rule_id?: string; rule_name?: string; remaining_seconds?: number };
 };
 
 type WafEvent = {
@@ -193,13 +196,15 @@ function SettingsModule({ language, onNavigate }: {
   );
 }
 
-function PleskFirewallModule({ firewall, language }: { firewall: FirewallStatus; language: 'de' | 'en' }) {
+function PleskFirewallModule({ firewall, language, actionUrl, csrf }: {
+  firewall: FirewallStatus; language: 'de' | 'en'; actionUrl: string; csrf: string;
+}) {
   const [query, setQuery] = useState('');
   const [action, setAction] = useState<'all' | 'allow' | 'deny'>('all');
   const isGerman = language === 'de';
   const labels = isGerman
     ? {
-      description: 'Read-only-Übersicht der von Plesk gemeldeten Firewall-Regeln. Angezeigt werden bis zu 2000 Regeln; nicht-Guardian-Regeln sind nicht über Sentinel bearbeitbar.',
+      description: 'Plesk-Regeln anzeigen und unterstützte Eingangsregeln bearbeiten. Änderungen werden erst nach einem getrennten Verbindungstest bestätigt; sonst rollt Plesk sie zurück.',
       active: 'Aktiv · Regeln lesbar', activeUnreadable: 'Aktiv · Regeln nicht lesbar',
       stopped: 'Nicht aktiv', unavailable: 'Regeln nicht lesbar',
       installed: 'Installiert, Status unbekannt', readableUnknown: 'Status unbekannt · Regeln lesbar', missing: 'Nicht installiert',
@@ -210,12 +215,15 @@ function PleskFirewallModule({ firewall, language }: { firewall: FirewallStatus;
       id: 'Plesk-ID',
       limited: 'Die Plesk-Regelliste ist unvollständig oder erreicht die Anzeigegrenze.', noInventory: 'Plesk hat keine Firewall-Regeln zurückgegeben.',
       unparsed: 'Plesk-Regeln konnten wegen fehlender oder ungültiger Felder nicht dargestellt werden.',
-      duplicatePolicies: (count: number) => `${count} zusätzliche Plesk-Einträge haben identische angezeigte Regelmerkmale. Das kann beabsichtigt sein; bitte die Plesk-IDs in Plesk prüfen. Sentinel ändert diese Regeln nicht.`,
+      duplicatePolicies: (count: number) => `${count} zusätzliche Plesk-Einträge haben identische angezeigte Regelmerkmale. Das kann beabsichtigt sein; prüfe vor einer Bearbeitung immer die Plesk-ID.`,
       duplicatesLimited: 'Die Prüfung umfasst nur die angezeigten Einträge, da das Regelinventar begrenzt ist.',
       input: 'Eingehend', output: 'Ausgehend', unknown: 'Unbekannt',
+      edit: 'Bearbeiten', save: 'Änderung anwenden', nameField: 'Regelname', sourceField: 'Quell-IP-Adressen oder CIDR (leer = alle)', portsField: 'Ports / Protokolle (leer = alle)',
+      editHint: 'Bearbeitbar sind unterstützte benutzerdefinierte Eingangsregeln.', pendingTitle: 'Firewall-Änderung wartet auf Bestätigung', pendingEdit: 'Regelbearbeitung',
+      pendingTest: 'Teste zuerst eine unabhängige SSH- oder Admin-Verbindung. Ohne Bestätigung setzt Plesk die Änderung zurück.', tested: 'Unabhängige Verbindung erfolgreich getestet', confirm: 'Änderung bestätigen', rollback: 'Änderung zurücksetzen', expired: 'Das Bestätigungsfenster ist abgelaufen. Plesk rollt die Änderung zurück; lade die Seite vor der nächsten Aktion neu.',
     }
     : {
-      description: 'Read-only overview of firewall rules reported by Plesk. Up to 2000 rules are shown; non-Guardian rules cannot be edited through Sentinel.',
+      description: 'View Plesk rules and edit supported inbound rules. Changes are confirmed only after a separate connection test; otherwise Plesk rolls them back.',
       active: 'Active · rules readable', activeUnreadable: 'Active · rules unavailable',
       stopped: 'Not active', unavailable: 'Rules unavailable',
       installed: 'Installed, status unknown', readableUnknown: 'Status unknown · rules readable', missing: 'Not installed',
@@ -226,9 +234,12 @@ function PleskFirewallModule({ firewall, language }: { firewall: FirewallStatus;
       id: 'Plesk ID',
       limited: 'The Plesk inventory is incomplete or reached the display limit.', noInventory: 'Plesk returned no firewall rules.',
       unparsed: 'Plesk rules could not be displayed because required fields were missing or invalid.',
-      duplicatePolicies: (count: number) => `${count} additional Plesk entries have identical displayed rule fields. This may be intentional; check the Plesk IDs in Plesk. Sentinel does not change these rules.`,
+      duplicatePolicies: (count: number) => `${count} additional Plesk entries have identical displayed rule fields. This may be intentional; always verify the Plesk ID before editing.`,
       duplicatesLimited: 'The check covers only displayed entries because the inventory is limited.',
       input: 'Inbound', output: 'Outbound', unknown: 'Unknown',
+      edit: 'Edit', save: 'Apply change', nameField: 'Rule name', sourceField: 'Source IP addresses or CIDR (blank = all)', portsField: 'Ports / protocols (blank = all)',
+      editHint: 'Supported custom inbound rules can be edited.', pendingTitle: 'Firewall change awaiting confirmation', pendingEdit: 'Rule edit',
+      pendingTest: 'First test a separate SSH or admin connection. Plesk rolls the change back unless confirmed.', tested: 'Separate connection tested successfully', confirm: 'Confirm change', rollback: 'Roll back change', expired: 'The confirmation window expired. Plesk is rolling the change back; reload before another action.',
     };
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const rows = firewall.inventory.filter((item) => {
@@ -245,6 +256,24 @@ function PleskFirewallModule({ firewall, language }: { firewall: FirewallStatus;
     <main className="sentinel-react-content sentinel-firewall" aria-label={labels.all}>
       <p className="sentinel-module-description">{labels.description}</p>
       <div className="sentinel-firewall-status" role="status">{firewallState}</div>
+      {firewall.pending.state === 'awaiting_confirmation' && <section className="sentinel-detail-note" aria-live="polite">
+        <h2>{labels.pendingTitle}</h2><p>{firewall.pending.action === 'rule-edit' ? labels.pendingEdit : firewall.pending.action || ''} {firewall.pending.rule_name || firewall.pending.rule_id || ''}</p>
+        <p>{labels.pendingTest} {typeof firewall.pending.remaining_seconds === 'number' ? `(${firewall.pending.remaining_seconds}s)` : ''}</p>
+        <form method="post" action={actionUrl} onSubmit={(event) => {
+          if (!window.confirm(labels.confirm + '?')) event.preventDefault();
+        }}>
+          <input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="operation" value="confirm" />
+          <label><input type="checkbox" name="tested" value="1" required /> {labels.tested}</label>
+          <button type="submit">{labels.confirm}</button>
+        </form>
+        <form method="post" action={actionUrl} onSubmit={(event) => {
+          if (!window.confirm(labels.rollback + '?')) event.preventDefault();
+        }}>
+          <input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="operation" value="cancel" />
+          <button type="submit">{labels.rollback}</button>
+        </form>
+      </section>}
+      {firewall.pending.state === 'expired' && <p className="sentinel-detail-error" role="alert">{labels.expired}</p>}
       <div className="sentinel-firewall-kpis">
         <article><span>{labels.allow}</span><strong>{firewall.counts.inputAllow}</strong></article>
         <article><span>{labels.deny}</span><strong>{firewall.counts.inputDeny}</strong></article>
@@ -273,9 +302,10 @@ function PleskFirewallModule({ firewall, language }: { firewall: FirewallStatus;
             {labels.duplicatePolicies(firewall.duplicatePolicyEntries)}
             {firewall.inventoryLimited ? ` ${labels.duplicatesLimited}` : ''}
           </p>}
+          <p className="sentinel-detail-message">{labels.editHint}</p>
           <div className="sentinel-table-scroll"><table><thead><tr>
             <th>{labels.id}</th><th>{labels.list}</th><th>{labels.direction}</th><th>{labels.name}</th>
-            <th>{labels.source}</th><th>{labels.ports}</th><th>{labels.class}</th>
+            <th>{labels.source}</th><th>{labels.ports}</th><th>{labels.class}</th><th>{labels.edit}</th>
           </tr></thead><tbody>
             {rows.map((item) => (
               <tr key={item.id}>
@@ -284,6 +314,21 @@ function PleskFirewallModule({ firewall, language }: { firewall: FirewallStatus;
                 <td>{item.direction === 'input' ? labels.input : item.direction === 'output' ? labels.output : item.direction || labels.unknown}</td>
                 <td>{item.name}</td><td><code>{item.source || '—'}</code></td>
                 <td>{item.ports || '—'}</td><td>{item.class || '—'}</td>
+                <td>{item.editable && <details><summary>{labels.edit}</summary>
+                  <form method="post" action={actionUrl} onSubmit={(event) => {
+                    if (!window.confirm(`${labels.save}? Plesk setzt die Regel sofort um und rollt ohne spätere Bestätigung zurück.`)) event.preventDefault();
+                  }}>
+                    <input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="operation" value="rule-edit" />
+                    <input type="hidden" name="rule_id" value={item.id} /><input type="hidden" name="edit_token" value={item.editToken} />
+                    <label>{labels.nameField}<input name="rule_name" maxLength={120} required defaultValue={item.name} /></label>
+                    <label>{labels.sourceField}<input name="source" maxLength={200} defaultValue={item.source} /></label>
+                    <label>{labels.portsField}<input name="ports" maxLength={100} defaultValue={item.ports} /></label>
+                    <label>{labels.list}<select name="rule_action" defaultValue={item.action}>
+                      <option value="allow">{labels.allow}</option><option value="deny">{labels.deny}</option>
+                    </select></label>
+                    <button type="submit">{labels.save}</button>
+                  </form>
+                </details>}</td>
               </tr>
             ))}
           </tbody></table></div>
@@ -799,7 +844,8 @@ const menu: MenuGroup[] = [
     label: 'Firewall',
     english: 'Firewall',
     items: [
-      { target: 'guardian-fail2ban', label: 'Fail2ban & Sperrlisten', english: 'Fail2ban & ban lists' },
+      { target: 'guardian-fail2ban', label: 'Alle Sperrlisten', english: 'All ban lists' },
+      { target: 'guardian-fail2ban-global', label: 'Fail2Ban · globale Defaults', english: 'Fail2Ban · global defaults' },
       { target: 'guardian-firewall', label: 'Plesk-Regeln', english: 'Plesk rules' },
       { target: 'guardian-ip-rules', label: 'IP-Regeln', english: 'IP rules' },
       { target: 'guardian-ports', label: 'Portregeln', english: 'Port rules' },
@@ -1111,15 +1157,15 @@ function Fail2banGlobalModule({ language }: { language: 'de' | 'en' }) {
       {details && <>
         <p className="sentinel-detail-note">{details.managed ? labels.defaults : labels.unmanaged}</p>
         <form className="sentinel-fail2ban-form" onSubmit={apply}>
-          <label>{labels.maxretry}
+          <label><span>{labels.maxretry}</span>
             <input type="number" min="1" max="100" required value={values.maxretry}
               onChange={(event) => setValues({ ...values, maxretry: event.currentTarget.value })} />
           </label>
-          <label>{labels.findtime}
+          <label><span>{labels.findtime}</span>
             <input type="number" min="1" max="604800" required value={values.findtime}
               onChange={(event) => setValues({ ...values, findtime: event.currentTarget.value })} />
           </label>
-          <label>{labels.bantime}
+          <label><span>{labels.bantime}</span>
             <input type="number" min="-1" max="31536000" required value={values.bantime}
               onChange={(event) => setValues({ ...values, bantime: event.currentTarget.value })} />
           </label>
@@ -1151,7 +1197,8 @@ function isFirewallInventoryItem(value: unknown): value is FirewallInventoryItem
   return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string' &&
     (value.action === 'allow' || value.action === 'deny') &&
     typeof value.direction === 'string' && typeof value.source === 'string' &&
-    typeof value.ports === 'string' && typeof value.class === 'string';
+    typeof value.ports === 'string' && typeof value.class === 'string' &&
+    typeof value.editable === 'boolean' && typeof value.editToken === 'string';
 }
 
 function isFirewallStatus(value: unknown): value is FirewallStatus {
@@ -1161,7 +1208,7 @@ function isFirewallStatus(value: unknown): value is FirewallStatus {
     value.duplicatePolicyEntries >= 0 && isRecord(value.counts) &&
     isFiniteNumber(value.counts.all) && isFiniteNumber(value.counts.inputAllow) &&
     isFiniteNumber(value.counts.inputDeny) && isFiniteNumber(value.counts.portAllow) &&
-    isFiniteNumber(value.counts.portDeny) && Array.isArray(value.inventory) &&
+    isFiniteNumber(value.counts.portDeny) && isRecord(value.pending) && typeof value.pending.state === 'string' && Array.isArray(value.inventory) &&
     value.inventory.every(isFirewallInventoryItem);
 }
 
@@ -1194,7 +1241,7 @@ function EventsModule({ status, language, exportUrl, activeTarget, onNavigate }:
 }) {
   const [query, setQuery] = useState('');
   const [severity, setSeverity] = useState('all');
-  const [range, setRange] = useState('all');
+  const [range, setRange] = useState(String(30 * 24 * 60 * 60 * 1000));
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [wafPage, setWafPage] = useState(1);
   const [incidentPage, setIncidentPage] = useState(1);
@@ -1357,6 +1404,7 @@ function EventsModule({ status, language, exportUrl, activeTarget, onNavigate }:
       <section className="sentinel-event-table" id="sentinel-waf-events-panel" role="tabpanel" aria-labelledby="sentinel-waf-events-title" hidden={!isWafTab}>
         <header><h2 id="sentinel-waf-events-title">{labels.waf}</h2><span>{wafEvents.length} {labels.showing} / {status.wafEvents.length} {labels.countWaf}</span></header>
         {!status.wafAvailable && <p className="sentinel-detail-error" role="status">{status.wafNote || labels.unavailable}</p>}
+        {status.wafAvailable && status.wafNote && <p className="sentinel-detail-note" role="status">{status.wafNote}</p>}
         <div className="sentinel-table-scroll"><table><thead><tr><th>{labels.time}</th><th>{labels.rule}</th><th>{labels.severity}</th><th>{labels.ip}</th><th>{labels.blocked}</th></tr></thead>
           <tbody>{visibleWafEvents.map((event, index) => (
             <tr key={`${event.epoch}-${event.rule}-${index}`}>
@@ -1457,7 +1505,7 @@ function App({ status, exportUrl, dockerUrls }: {
     document.querySelector('.guardian')?.classList.toggle('sentinel-module-active', Boolean(target));
     document.querySelector('.guardian')?.classList.toggle('sentinel-dashboard-active', !target);
     const isReactPage = target === 'guardian-waf-events' || target === 'guardian-incidents' ||
-      target === 'guardian-firewall' || target === 'guardian-docker';
+      target === 'guardian-firewall' || target === 'guardian-docker' || target === 'guardian-fail2ban-global';
     document.querySelector('.guardian')?.classList.toggle('sentinel-react-page-active', isReactPage);
     document.querySelector('.guardian')?.setAttribute('data-sentinel-target', target || '');
   }, [activeTarget]);
@@ -1614,7 +1662,8 @@ function App({ status, exportUrl, dockerUrls }: {
                   setOpenGroup(openGroup === group.id ? '' : group.id);
                 }}
               >
-                <span>{language === 'de' ? group.label : group.english}</span><span aria-hidden="true">{openGroup === group.id ? '−' : '+'}</span>
+                <span>{language === 'de' ? group.label : group.english}</span>
+                <span className="sentinel-nav-caret" aria-hidden="true">⌄</span>
               </button>
               {openGroup === group.id && (
                 <ul>
@@ -1654,8 +1703,9 @@ function App({ status, exportUrl, dockerUrls }: {
             setActiveTarget(target);
           }} />
       )}
-      {activeTarget === 'guardian-fail2ban' && <Fail2banGlobalModule language={language} />}
-      {activeTarget === 'guardian-firewall' && <PleskFirewallModule firewall={status.firewall} language={language} />}
+      {activeTarget === 'guardian-fail2ban-global' && <Fail2banGlobalModule language={language} />}
+      {activeTarget === 'guardian-firewall' && <PleskFirewallModule firewall={status.firewall} language={language}
+        actionUrl={mount?.dataset.firewallActionUrl || ''} csrf={mount?.dataset.csrf || ''} />}
       {activeTarget === 'guardian-docker' && <DockerModule language={language}
         statusUrl={dockerUrls.status} fileUrl={dockerUrls.file} manageUrl={dockerUrls.manage}
         csrf={mount?.dataset.csrf || ''} />}
@@ -1706,17 +1756,17 @@ function App({ status, exportUrl, dockerUrls }: {
               <p className="sentinel-detail-note">{language === 'de' ? 'Effektive Laufzeitwerte von Fail2ban. Änderungen verwenden eine separate Guardian-Datei; Plesk-Konfigurationen werden nicht überschrieben.' : 'Effective Fail2ban runtime values. Changes use a separate Guardian file and do not overwrite Plesk configuration.'}</p>
               <form className="sentinel-fail2ban-form" onSubmit={applyJailSettings}>
                 <h3>{language === 'de' ? 'Jail-Einstellungen' : 'Jail settings'}</h3>
-                <label>MaxRetry
+                <label><span>MaxRetry</span>
                   <input type="number" min="1" max="100" step="1" required
                     value={jailValues.maxretry}
                     onChange={(event) => setJailValues({ ...jailValues, maxretry: event.currentTarget.value })} />
                 </label>
-                <label>{language === 'de' ? 'FindTime (Sekunden)' : 'Find time (seconds)'}
+                <label><span>{language === 'de' ? 'FindTime (Sekunden)' : 'Find time (seconds)'}</span>
                   <input type="number" min="1" max="604800" step="1" required
                     value={jailValues.findtime}
                     onChange={(event) => setJailValues({ ...jailValues, findtime: event.currentTarget.value })} />
                 </label>
-                <label>{language === 'de' ? 'BanTime in Sekunden (−1 = dauerhaft)' : 'Ban time in seconds (−1 = permanent)'}
+                <label><span>{language === 'de' ? 'BanTime in Sekunden (−1 = dauerhaft)' : 'Ban time in seconds (−1 = permanent)'}</span>
                   <input type="number" min="-1" max="31536000" step="1" required
                     value={jailValues.bantime}
                     onChange={(event) => setJailValues({ ...jailValues, bantime: event.currentTarget.value })} />
@@ -1779,9 +1829,10 @@ if (mount) {
   const dockerStatusUrl = mount.dataset.dockerStatusUrl || '';
   const dockerFileUrl = mount.dataset.dockerFileUrl || '';
   const dockerManageUrl = mount.dataset.dockerManageUrl || '';
-  const dockerUrls = [dockerStatusUrl, dockerFileUrl, dockerManageUrl].map((endpoint) => new URL(endpoint, window.location.href));
+  const firewallActionUrl = mount.dataset.firewallActionUrl || '';
+  const dockerUrls = [dockerStatusUrl, dockerFileUrl, dockerManageUrl, firewallActionUrl].map((endpoint) => new URL(endpoint, window.location.href));
   if (dockerUrls.some((url) => url.origin !== window.location.origin)) {
-    throw new Error('Docker route is invalid.');
+    throw new Error('Guardian action route is invalid.');
   }
   root.render(<App status={readStatus(mount)} exportUrl={exportLink.href}
     dockerUrls={{ status: dockerUrls[0].href, file: dockerUrls[1].href, manage: dockerUrls[2].href }} />);

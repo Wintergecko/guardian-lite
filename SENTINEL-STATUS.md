@@ -1,9 +1,33 @@
-# Sentinel Security: Liefer- und Pruefstatus 0.28.61
+# Sentinel Security: Liefer- und Pruefstatus 0.28.76
 
 Stand: 9. Dezember 2026. Dieses Paket ist ein Entwicklungsstand der vorhandenen
 Plesk-Erweiterung `guardian-lite`. Der gesamte Entwicklungsauftrag mit zwoelf
 vollstaendigen Modulen ist noch nicht abgeschlossen. Eine Produktionsfreigabe
 auf Ubuntu 24.04 oder Debian mit Plesk wurde in dieser Sitzung nicht nachgewiesen.
+
+## In 0.28.76 ergänzt
+
+- Das Firewall-Menü trennt „Alle Sperrlisten“ und „Fail2Ban · globale Defaults“. Beide Punkte öffnen jeweils die passende Ansicht.
+
+## In 0.28.74 ergänzt
+
+- Plus/Minus-Zeichen wurden zu Dropdown-Pfeilen, die geöffnete Menüs anzeigen; das letzte Dropdown bleibt innerhalb des Fensters.
+
+## In 0.28.73 ergänzt
+
+- Die Modulnavigation steht oberhalb des aktiven Inhalts und klappt Untermenüs unter dem gewählten Menüpunkt aus.
+- Auf schmalen Ansichten ordnen sich Menüpunkte und Sprachwahl neu an.
+
+## In 0.28.72 ergänzt
+
+- Lesbare Text- und Flächenfarben fuer Sentinel-Menues und Module in beiden Plesk-Themes; Status- und Hilfstexte wurden auf besser erkennbare Schriftgroessen angehoben.
+- Fail2Ban-Defaults sind unter Firewall → Fail2Ban & Sperrlisten zu finden. Die drei Eingabefelder und die Schaltflaeche sind responsiv angeordnet und klar beschriftet.
+
+## In 0.28.71 ergänzt
+
+- ModSecurity-Ansicht liest aktuelle, rotierte und gzip-komprimierte Audit-Logs.
+- Guardian pflegt den root-geschützten Ereignisverlauf stündlich bis zu 30 Tage rückwirkend; die Tabelle zeigt die 200 neuesten Einträge.
+- Automatisierte Tests decken Logrotation, Zeitgrenze, Anzeigelimit und Fortbestand nach Entfernung der Systemlogs ab.
 
 ## Bestandsaufnahme und Zuordnung
 
@@ -356,9 +380,9 @@ Die bestehenden Teilfunktionen bleiben erhalten. Offen bleiben insbesondere:
    `/var/lib/guardian-lite/` sichern. Das Entwicklungs-ZIP nicht als bereits
    produktionsgeprueft behandeln.
 2. Die SHA-256-Datei zusammen mit dem ZIP auf den Testserver uebertragen und dort
-   mit `sha256sum -c guardian-lite-0.28.61.zip.sha256` pruefen.
-3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.61.zip`.
-   Update: `plesk bin extension -g /root/guardian-lite-0.28.61.zip`.
+   mit `sha256sum -c guardian-lite-0.28.76.zip.sha256` pruefen.
+3. Neuinstallation: `plesk bin extension -i /root/guardian-lite-0.28.76.zip`.
+   Update: `plesk bin extension -g /root/guardian-lite-0.28.76.zip`.
 4. Als direkt angemeldeter Plesk-Administrator oeffnen, Diagnose ausfuehren und
    vorhandene Routen, Einstellungen, Scans und Wiederherstellungsdaten pruefen.
 5. Firewall-Apply/Confirm/Rollback ausschliesslich auf einem isolierten

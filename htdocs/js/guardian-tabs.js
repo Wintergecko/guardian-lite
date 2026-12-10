@@ -31,7 +31,8 @@
       {id: 'overview', label: 'Dashboard', items: [['guardian-dashboard-top', 'Angriffskarte & Status'], ['guardian-overview', 'Systemstatus']]},
       {id: 'incidents', label: 'Incidents', items: [['guardian-waf-events', 'Events'],
         ['guardian-incidents', 'Meldungen & Audit-Log']]},
-      {id: 'firewall', label: 'Firewall', items: [['guardian-fail2ban', 'Alle Listen'],
+      {id: 'firewall', label: 'Firewall', items: [['guardian-fail2ban', 'Alle Sperrlisten'],
+        ['guardian-fail2ban-global', 'Fail2Ban · globale Defaults'],
         ['guardian-firewall', 'Plesk-Regeln'], ['guardian-ip-rules', 'IP-Regeln'],
         ['guardian-ports', 'Ports'], ['guardian-crowdsec', 'CrowdSec & Diagnose'],
         ['guardian-management', 'Firewall-Debugausgabe']]},
@@ -100,6 +101,21 @@
     var targets = {};
     var openMenu = null;
     var currentGroup = 'overview';
+    root.addEventListener('submit', function (event) {
+      var form = event.target;
+      if (!form || form.tagName !== 'FORM') return;
+      var action;
+      try { action = new URL(form.action, window.location.href); } catch (e) { return; }
+      if (!/\/manage\/?$/.test(action.pathname)) return;
+      var returnTab = form.querySelector('input[name="return_tab"]');
+      if (!returnTab) {
+        returnTab = document.createElement('input');
+        returnTab.type = 'hidden';
+        returnTab.name = 'return_tab';
+        form.appendChild(returnTab);
+      }
+      returnTab.value = currentGroup;
+    });
     sections.forEach(function (group) {
       var menuGroup = document.createElement('div');
       menuGroup.className = 'guardian-menu-group';
@@ -164,6 +180,10 @@
     function fromHash() {
       var match = /^#guardian-tab-([a-z]+)$/.exec(window.location.hash);
       return match && isValid(match[1]) ? normalize(match[1]) : null;
+    }
+    function moduleFromHash() {
+      var id = window.location.hash.slice(1);
+      return Object.prototype.hasOwnProperty.call(targets, id) ? id : null;
     }
     function activate(id, focus, updateHash, targetId) {
       id = isValid(id) ? normalize(id) : 'overview';
@@ -330,7 +350,7 @@
       var eventStore = window.sessionStorage;
       if (eventStore) {
         eventSearch.value = eventStore.getItem('guardianEventQuery') || '';
-        eventRange.value = eventStore.getItem('guardianEventRange') || '0';
+        eventRange.value = eventStore.getItem('guardianEventRange') || '2592000';
         if (eventAuto) { eventAuto.checked = eventStore.getItem('guardianEventAuto') === '1'; }
       }
       function filterEvents() {
@@ -480,17 +500,19 @@
     }
     var saved = null;
     try { saved = window.sessionStorage.getItem('guardian_active_tab'); } catch (e) { /* storage optional */ }
-    var requested = fromHash();
+    var requestedModule = moduleFromHash();
+    var requested = requestedModule ? targets[requestedModule] : fromHash();
     var report = new URLSearchParams(window.location.search).has('report');
     var initialGroup = requested || (report ? 'malware' : (isValid(saved) ? saved : 'overview'));
     var savedTarget = null;
     try { savedTarget = window.sessionStorage.getItem('guardian_active_module'); } catch (e) { /* storage optional */ }
-    activate(initialGroup, false, false, report ? 'guardian-scan-report' : savedTarget);
+    activate(initialGroup, false, false, requestedModule || (report ? 'guardian-scan-report' : savedTarget));
     window.addEventListener('hashchange', function () {
-      var next = fromHash();
+      var nextModule = moduleFromHash();
+      var next = nextModule ? targets[nextModule] : fromHash();
       if (next) {
         openMenu = null;
-        activate(next, false, false);
+        activate(next, false, false, nextModule);
       }
     });
   }

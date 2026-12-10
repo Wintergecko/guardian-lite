@@ -7,10 +7,12 @@ validates all inputs and filesystem operations. Linux / Python >= 3.8.
 """
 import ctypes
 import datetime
+import gzip
 import select
 import struct
 import fcntl
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -23,11 +25,20 @@ import sys
 import tempfile
 import time
 import uuid
+import zlib
 
 ROOT = pathlib.Path('/var/lib/guardian-lite')
 VHOSTS = pathlib.Path('/var/www/vhosts')
 PLESK_BINARIES = ('/usr/sbin/plesk', '/usr/bin/plesk')
 MODSEC_LOG = pathlib.Path('/var/log/modsec_audit.log')
+NGINX_PATHS = ('/usr/sbin/nginx', '/usr/bin/nginx', '/usr/local/nginx/sbin/nginx')
+WAF_LOG_WINDOW_DAYS = 30
+WAF_LOG_MAX_EVENTS = 200
+WAF_LOG_MAX_HISTORY_EVENTS = 10000
+WAF_LOG_ACTIVE_TAIL_BYTES = 512 * 1024
+WAF_LOG_MAX_FILE_BYTES = 8 * 1024 * 1024
+WAF_LOG_MAX_TOTAL_BYTES = 32 * 1024 * 1024
+WAF_LOG_MAX_FILES = 35
 CLAM_PATHS = ('/usr/bin/clamscan', '/usr/local/bin/clamscan', '/bin/clamscan')
 FAIL2BAN_PATHS = ('/usr/bin/fail2ban-client', '/usr/local/bin/fail2ban-client', '/bin/fail2ban-client')
 CROWDSEC_PATHS = ('/usr/bin/cscli', '/usr/local/bin/cscli', '/usr/sbin/cscli')
@@ -54,6 +65,7 @@ MAX_FIREWALL_DEBUG_BYTES = 256 * 1024
 MAX_FIREWALL_DEBUG_EVENTS = 100
 FIREWALL_RULE_PREFIX = 'Guardian Lite managed deny '
 FIREWALL_PORT_RULE_PREFIX = 'Guardian Lite managed port '
+FIREWALL_PORT_EXPIRY_PREFIX = 'port:'
 FIREWALL_TTLS = (0, 3600, 86400, 604800)
 MAX_FIREWALL_EXPIRATIONS_PER_TICK = 10
 MAX_FIREWALL_ALLOWLIST = 200
@@ -71,6 +83,7 @@ MAX_CROWDSEC_DECISIONS = 50
 MAX_HISTORY = 30
 MAX_FINDINGS = 50
 MAX_SCAN_QUEUE = 100
+SCAN_INTERVAL_HOURS = (24, 168, 720)
 MAX_ADMIN_TOOL_FILES = 5000
 MAX_ADMIN_TOOL_ENTRIES = 10000
 MAX_ADMIN_TOOL_RESULTS = 25
@@ -1047,14 +1060,27 @@ def firewall_rules():
                 isinstance(display_name, str) and action in ('allow', 'deny') and
                 direction in ('input', 'output', 'forward')):
             addresses = item.get('from', item.get('remote-addresses', ''))
+            valid_addresses = isinstance(addresses, str) or (
+                isinstance(addresses, list) and all(isinstance(value, str) for value in addresses))
             if isinstance(addresses, list):
                 addresses = ', '.join(str(x) for x in addresses if isinstance(x, str))
             if not isinstance(addresses, str):
                 addresses = ''
             ports_value = item.get('ports', '')
-            ports = str(ports_value)[:100] if isinstance(ports_value, (str, int)) else ''
-            row = {'id': str(rule_id)[:12], 'name': display_name[:120], 'class': str(item.get('class', ''))[:40],
+            ports = str(ports_value) if isinstance(ports_value, (str, int)) else ''
+            addresses = ', '.join(part.strip() for part in addresses.split(',') if part.strip())
+            ports = ', '.join(part.strip() for part in ports.split(',') if part.strip())
+            rule_class_value = str(item.get('class', ''))[:40]
+            row = {'id': str(rule_id)[:12], 'name': display_name[:120], 'class': rule_class_value,
                    'direction': direction[:20], 'action': action, 'source': addresses[:200], 'ports': ports}
+            row['editable'] = (isinstance(name, str) and bool(name.strip()) and
+                               not name.startswith((FIREWALL_RULE_PREFIX, FIREWALL_PORT_RULE_PREFIX)) and
+                               rule_class_value == 'custom' and direction == 'input' and
+                               len(str(rule_id)) <= 12 and valid_addresses and
+                               (type(ports_value) in (str, int)) and not item.get('to') and
+                               len(name) <= 120 and len(addresses) <= 200 and len(ports) <= 100 and
+                               _firewall_rule_fields_editable(row))
+            row['edit_token'] = _firewall_rule_fingerprint(item) if row['editable'] else ''
             counts['all'] += 1
             counts[action] += 1
             if direction == 'input':
@@ -1112,6 +1138,12 @@ def firewall_rules():
                     'action': match.group(1), 'network': network,
                     'protocol': match.group(2), 'port': port,
                     'ports': '%d/%s' % (port, match.group(2))}
+            expires_epoch = expiry_data.get(FIREWALL_PORT_EXPIRY_PREFIX + name)
+            if (isinstance(expires_epoch, int) and not isinstance(expires_epoch, bool) and expires_epoch > 0 and
+                    expires_epoch <= int(time.time()) + max(FIREWALL_TTLS) + 60):
+                rule['expires_at'] = datetime.datetime.fromtimestamp(
+                    expires_epoch, datetime.timezone.utc).isoformat()
+                rule['expires_epoch'] = int(expires_epoch)
         else:
             continue
         rules.append(rule)
@@ -1240,6 +1272,29 @@ def firewall_verify_pending(pending):
     """
     action = pending.get('action')
     name = pending.get('rule_name')
+    if action == 'rule-edit':
+        listing = firewall_rules()
+        if (not listing.get('available') or listing.get('limited') or
+                listing.get('inventory_limited') or 'inventory' not in listing):
+            raise ValueError('Firewall-Regelinventar nicht vollstaendig lesbar; keine Bestaetigung. Rollback abwarten.')
+        rule_id = pending.get('rule_id')
+        matches = [row for row in listing['inventory'] if row.get('id') == rule_id]
+        expected = pending.get('expected')
+        equal = isinstance(expected, dict) and len(matches) == 1
+        if equal:
+            actual = matches[0]
+            equal = all(actual.get(key) == expected.get(key)
+                        for key in ('id', 'name', 'action', 'direction', 'class'))
+            try:
+                equal = (equal and _firewall_source_key(actual.get('source', '')) ==
+                         _firewall_source_key(expected.get('source', '')) and
+                         _firewall_ports_key(actual.get('ports', '')) ==
+                         _firewall_ports_key(expected.get('ports', '')))
+            except ValueError:
+                equal = False
+        if not equal:
+            raise ValueError('Die Plesk-Regel entspricht nicht der geplanten Bearbeitung; keine Bestaetigung. Rollback abwarten.')
+        return
     if action not in ('ban', 'unban', 'port-allow', 'port-deny', 'port-remove') or not name:
         raise ValueError('Ausstehende Firewall-Aenderung ist nicht verifizierbar.')
     listing = firewall_rules()
@@ -1272,6 +1327,185 @@ def firewall_verify_pending(pending):
         raise ValueError('Firewall-Regelinventar entspricht nicht dem Auftrag; keine Bestaetigung. Rollback abwarten.')
 
 
+def _firewall_rule_fingerprint(rule):
+    payload = json.dumps(rule, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _firewall_source_key(source):
+    if not isinstance(source, str):
+        raise ValueError('Ungueltige Quellliste.')
+    values = []
+    for item in source.split(','):
+        value = item.strip()
+        if not value:
+            continue
+        try:
+            parsed = ipaddress.ip_network(value, strict=False) if '/' in value else ipaddress.ip_address(value)
+        except ValueError as exc:
+            raise ValueError('Ungueltige Quellliste.') from exc
+        values.append(str(parsed))
+    return tuple(sorted(values))
+
+
+def _firewall_ports_key(ports):
+    if not isinstance(ports, str):
+        raise ValueError('Ungueltige Portliste.')
+    return tuple(sorted(item.strip().lower() for item in ports.split(',') if item.strip()))
+
+
+def _firewall_rule_fields_editable(rule):
+    if (not isinstance(rule, dict) or not re.fullmatch(r'[0-9]{1,12}', str(rule.get('id', ''))) or
+            rule.get('class') != 'custom' or rule.get('direction') != 'input' or
+            rule.get('action') not in ('allow', 'deny')):
+        return False
+    name = rule.get('name', '')
+    source = rule.get('source', '')
+    ports = rule.get('ports', '')
+    if (not isinstance(name, str) or not name.strip() or len(name) > 120 or
+            name.startswith(('-', FIREWALL_RULE_PREFIX, FIREWALL_PORT_RULE_PREFIX)) or
+            re.search(r'[\x00-\x1f\x7f]', name) or not isinstance(source, str) or len(source) > 200 or
+            not isinstance(ports, str) or len(ports) > 100):
+        return False
+    if source.strip():
+        values = [part.strip() for part in source.split(',')]
+        if len(values) > 32:
+            return False
+        try:
+            for value in values:
+                if not value:
+                    return False
+                ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            return False
+    if ports.strip():
+        values = [part.strip() for part in ports.split(',')]
+        if len(values) > 32 or any(not re.fullmatch(
+                r'(?:[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?/(?:tcp|udp)|'
+                r'(?:[0-9]{1,3}/[0-9]{1,3}/(?:icmp|icmpv6)))', value, re.I) for value in values):
+            return False
+        for value in values:
+            match = re.match(r'^([0-9]+)(?:-([0-9]+))?/', value)
+            if match and (int(match.group(1)) > 65535 or
+                          (match.group(2) and (int(match.group(2)) > 65535 or
+                           int(match.group(2)) < int(match.group(1))))):
+                return False
+    return True
+
+
+def _firewall_rule_edit(rule_id, fingerprint, name, action, source, ports):
+    if os.geteuid() != 0:
+        raise ValueError('Root-Verwaltung erforderlich.')
+    if (not isinstance(rule_id, str) or not re.fullmatch(r'[0-9]{1,12}', rule_id) or
+            not isinstance(fingerprint, str) or not re.fullmatch(r'[a-f0-9]{64}', fingerprint) or
+            not isinstance(name, str) or not name.strip() or len(name) > 120 or
+            re.search(r'[\x00-\x1f\x7f]', name) or action not in ('allow', 'deny') or
+            not isinstance(source, str) or not isinstance(ports, str)):
+        raise ValueError('Ungueltige Firewall-Regelaenderung.')
+    candidate = {'id': rule_id, 'name': name.strip(), 'action': action, 'direction': 'input',
+                 'source': ', '.join(part.strip() for part in source.split(',') if part.strip()),
+                 'ports': ', '.join(part.strip() for part in ports.split(',') if part.strip()),
+                 'class': ''}
+    # Class is read from the current rule below; it is deliberately not client-controlled.
+    if len(candidate['source']) > 200 or len(candidate['ports']) > 100:
+        raise ValueError('Quelle oder Portliste ist zu lang.')
+    if candidate['source']:
+        try:
+            if len(candidate['source'].split(', ')) > 32:
+                raise ValueError()
+            for value in candidate['source'].split(', '):
+                ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            raise ValueError('Quelle muss aus maximal 32 gueltigen IP-Adressen oder CIDR-Netzen bestehen.')
+        candidate['source'] = ', '.join(str(ipaddress.ip_network(value.strip(), strict=False))
+                                        if '/' in value else str(ipaddress.ip_address(value.strip()))
+                                        for value in candidate['source'].split(', '))
+    if candidate['ports']:
+        candidate['ports'] = candidate['ports'].replace(', ', ',')
+        candidate['ports'] = ', '.join(value.strip().lower() for value in candidate['ports'].split(','))
+    validation_candidate = dict(candidate)
+    validation_candidate['class'] = 'custom'
+    if not _firewall_rule_fields_editable(validation_candidate):
+        raise ValueError('Name, Quelle oder Portliste enthaelt nicht unterstuetzte Werte.')
+    restriction = firewall_write_restriction()
+    if restriction:
+        raise ValueError(restriction)
+    plesk = binary(PLESK_BINARIES)
+    if not plesk or not FIREWALL_SETTINGS.is_file() or not firewall_status()['plesk_firewall_active']:
+        raise ValueError('Aktive Plesk-Firewall und Plesk-CLI sind erforderlich.')
+    firewall_check_conflicting_service()
+    if FIREWALL_CONFIRM_PIPE.exists():
+        raise ValueError('Eine Plesk-Firewall-Aktivierung oder Ruecknahme laeuft noch.')
+    current = read_json(FIREWALL_PENDING, {})
+    if current.get('state') == 'awaiting_confirmation':
+        if time.time() - float(current.get('started_epoch', 0)) <= 90:
+            raise ValueError('Erst die ausstehende Firewall-Aenderung bestaetigen oder zuruecksetzen.')
+        reset = execute([plesk, 'ext', 'firewall', '--reset'], timeout=12)
+        if reset is None or reset.returncode:
+            raise ValueError('Abgelaufene Firewall-Aenderung konnte nicht sicher zurueckgesetzt werden.')
+        try:
+            FIREWALL_PENDING.unlink()
+        except FileNotFoundError:
+            pass
+    listing = firewall_rules()
+    if not listing.get('available') or listing.get('inventory_limited'):
+        raise ValueError('Plesk-Regelinventar ist nicht vollstaendig lesbar.')
+    matches = [row for row in listing['inventory'] if row.get('id') == rule_id]
+    if len(matches) != 1 or not matches[0].get('editable') or not hmac.compare_digest(matches[0].get('edit_token', ''), fingerprint):
+        raise ValueError('Die Regel wurde geaendert oder ist nicht bearbeitbar. Bitte Liste neu laden.')
+    original = matches[0]
+    candidate['class'] = original['class']
+    expected = dict(candidate)
+    cli_source = candidate['source'].replace(', ', ',')
+    cli_ports = candidate['ports'].replace(', ', ',')
+    result = execute([plesk, 'ext', 'firewall', '--set-rule', '-id', rule_id,
+                      '-name', candidate['name'], '-direction', 'input', '-action', action,
+                      '-remote-addresses', cli_source, '-ports', cli_ports], timeout=12)
+    if result is None or result.returncode:
+        raise ValueError('Plesk Firewall hat die Regelaenderung abgelehnt.')
+    applied = execute([plesk, 'ext', 'firewall', '--apply'], timeout=15)
+    if applied is None or applied.returncode:
+        reset = execute([plesk, 'ext', 'firewall', '--reset'], timeout=12)
+        if reset is None or reset.returncode:
+            raise ValueError('Plesk konnte Aenderung und Reset nicht bestaetigen; ausstehende Konfiguration manuell pruefen.')
+        raise ValueError('Plesk konnte die Aenderung nicht anwenden; ausstehende Regeln wurden zurueckgesetzt.')
+    now = time.time()
+    prepare_dir()
+    write_json(FIREWALL_PENDING, {'state': 'awaiting_confirmation', 'action': 'rule-edit',
+                                  'rule_id': rule_id, 'rule_name': expected['name'], 'expected': expected,
+                                  'started_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                                  'started_epoch': now, 'rollback_seconds': 60, 'ttl_seconds': 0})
+    incident_log('operator', 'warning', '', 'Plesk-Firewall-Regel-ID ' + rule_id +
+                 ' bearbeitet; wartet auf getrennten Verbindungstest und Bestaetigung.')
+    return {'ok': True, 'state': 'awaiting_confirmation', 'action': 'rule-edit', 'rule_id': rule_id,
+            'rollback_seconds': 60, 'message': 'Regel angewendet. Verbindung testen und innerhalb von 60 Sekunden bestaetigen; sonst rollt Plesk zurueck.'}
+
+
+def firewall_rule_edit(rule_id, fingerprint, name, action, source, ports):
+    if os.geteuid() != 0:
+        raise ValueError('Root-Verwaltung erforderlich.')
+    prepare_dir()
+    lockfd = os.open(str(ROOT / 'firewall.lock'), os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        fcntl.flock(lockfd, fcntl.LOCK_EX)
+        firewall_debug_log('action', stage='rule-edit')
+        try:
+            return _firewall_rule_edit(rule_id, fingerprint, name, action, source, ports)
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            firewall_debug_log('action-error', stage='rule-edit', detail=str(exc)[:180])
+            raise
+    finally:
+        os.close(lockfd)
+
+
+def firewall_check_conflicting_service():
+    ctl = binary(SYSTEMCTL_PATHS)
+    if ctl:
+        firewalld = execute([ctl, 'is-active', 'firewalld'], 3)
+        if firewalld and firewalld.returncode == 0 and firewalld.stdout.strip() == 'active':
+            raise ValueError('firewalld ist gleichzeitig aktiv; Plesk warnt vor konkurrierenden Firewall-Regeln.')
+
+
 def _firewall_action(operation, target='', remote_address='', ttl_seconds=0, port='', protocol=''):
     """Stage one Plesk-native IP/port rule; Plesk rolls it back unless confirmed."""
     if os.geteuid() != 0:
@@ -1287,11 +1521,7 @@ def _firewall_action(operation, target='', remote_address='', ttl_seconds=0, por
     state = firewall_status()
     if not state['plesk_firewall_active']:
         raise ValueError('Plesk Firewall-Regelverwaltung ist nicht aktiv; Guardian aktiviert sie nicht automatisch.')
-    ctl = binary(SYSTEMCTL_PATHS)
-    if ctl:
-        firewalld = execute([ctl, 'is-active', 'firewalld'], 3)
-        if firewalld and firewalld.returncode == 0 and firewalld.stdout.strip() == 'active':
-            raise ValueError('firewalld ist gleichzeitig aktiv; Plesk warnt vor konkurrierenden Firewall-Regeln.')
+    firewall_check_conflicting_service()
 
     if operation in ('confirm', 'cancel'):
         pending = read_json(FIREWALL_PENDING, {})
@@ -1310,26 +1540,37 @@ def _firewall_action(operation, target='', remote_address='', ttl_seconds=0, por
         expiry_data = read_json(FIREWALL_EXPIRIES, {})
         network = pending.get('network', '')
         staged_expiry = False
-        if operation == 'confirm' and pending.get('action') == 'ban':
+        if operation == 'confirm' and pending.get('action') in ('ban', 'port-allow', 'port-deny'):
             ttl = pending.get('ttl_seconds', 0)
             if not isinstance(ttl, int) or isinstance(ttl, bool) or ttl not in FIREWALL_TTLS:
-                raise ValueError('Ungueltige Firewall-Sperrdauer in ausstehender Aenderung.')
+                raise ValueError('Ungueltige Firewall-Regeldauer in ausstehender Aenderung.')
+            expiry_key = (network if pending.get('action') == 'ban' else
+                          FIREWALL_PORT_EXPIRY_PREFIX + str(pending.get('rule_name', '')))
+            previous_expiry = expiry_data.get(expiry_key)
             if ttl:
-                expiry_data[network] = int(time.time()) + ttl
+                expiry_data[expiry_key] = int(time.time()) + ttl
             else:
-                expiry_data.pop(network, None)
+                expiry_data.pop(expiry_key, None)
             write_json(FIREWALL_EXPIRIES, expiry_data)
             staged_expiry = True
         command = '--confirm' if operation == 'confirm' else '--reset'
         result = execute([plesk, 'ext', 'firewall', command], timeout=12)
         if result is None or result.returncode:
-            if staged_expiry and pending.get('action') == 'ban':
-                expiry_data.pop(network, None)
+            if staged_expiry:
+                if previous_expiry is None:
+                    expiry_data.pop(expiry_key, None)
+                else:
+                    expiry_data[expiry_key] = previous_expiry
                 write_json(FIREWALL_EXPIRIES, expiry_data)
             raise ValueError('Plesk Firewall hat die Aenderung nicht bestaetigt/zurueckgesetzt.')
         if operation == 'confirm' and pending.get('action') == 'unban':
             expiry_data.pop(network, None)
             write_json(FIREWALL_EXPIRIES, expiry_data)
+        if operation == 'confirm' and pending.get('action') == 'port-remove':
+            rule_name = pending.get('rule_name', '')
+            if isinstance(rule_name, str) and rule_name.startswith(FIREWALL_PORT_RULE_PREFIX):
+                expiry_data.pop(FIREWALL_PORT_EXPIRY_PREFIX + rule_name, None)
+                write_json(FIREWALL_EXPIRIES, expiry_data)
         if operation == 'confirm':
             try:
                 FIREWALL_PENDING.unlink()
@@ -1365,8 +1606,9 @@ def _firewall_action(operation, target='', remote_address='', ttl_seconds=0, por
     elif port or protocol:
         raise ValueError('Portangaben sind fuer diese Firewall-Aktion nicht zulaessig.')
     if (not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool) or
-            ttl_seconds not in FIREWALL_TTLS or (operation != 'ban' and ttl_seconds != 0)):
-        raise ValueError('Ungueltige Sperrdauer. Erlaubt: dauerhaft, 1 Stunde, 24 Stunden oder 7 Tage.')
+            ttl_seconds not in FIREWALL_TTLS or (operation not in ('ban', 'port-allow', 'port-deny') and ttl_seconds != 0)):
+        label = 'Sperrdauer' if operation == 'ban' else 'Portregeldauer'
+        raise ValueError('Ungueltige %s. Erlaubt: dauerhaft, 1 Stunde, 24 Stunden oder 7 Tage.' % label)
     if operation in ('ban', 'port-deny'):
         try:
             client = ipaddress.ip_address(remote_address)
@@ -1477,7 +1719,7 @@ def firewall_action(operation, target='', remote_address='', ttl_seconds=0, port
         os.close(lockfd)
 
 
-def parse_waf_lines(lines):
+def parse_waf_lines(lines, max_events=WAF_LOG_MAX_HISTORY_EVENTS):
     """Return limited, sanitized WAF metadata; never expose request bodies/tokens."""
     events = []
     timestamp = None
@@ -1552,24 +1794,161 @@ def parse_waf_lines(lines):
         if timestamp:
             event.update(timestamp)
         events.append(event)
-    return events[-200:][::-1]
+    return events[-max_events:][::-1]
 
 
 def waf_status():
+    cutoff = int(time.time()) - WAF_LOG_WINDOW_DAYS * 86400
+    pattern = re.compile(r'^' + re.escape(MODSEC_LOG.name) + r'\.(\d+)(?:\.gz)?$')
+    candidates = [(0, MODSEC_LOG)]
+    errors = 0
     try:
-        with MODSEC_LOG.open('rb') as fp:
-            fp.seek(0, os.SEEK_END)
-            size = fp.tell()
-            fp.seek(max(0, size - 512 * 1024))
-            content = fp.read(512 * 1024)
-        # First line may be truncated when reading from the tail.
-        if size > len(content):
-            content = content.partition(b'\n')[2]
-        events = parse_waf_lines(content.decode('utf-8', 'replace').splitlines())
-        return {'available': True, 'recent_events': events, 'tail_bytes': len(content),
-                'note': 'Nur letzte 512 KiB des Audit-Logs; keine vollstaendige Statistik.'}
+        rotated = list(MODSEC_LOG.parent.glob(MODSEC_LOG.name + '.*'))
     except OSError:
-        return {'available': False, 'recent_events': [], 'note': 'Audit-Log nicht lesbar oder nicht vorhanden.'}
+        rotated = []
+        errors += 1
+    for path in rotated:
+        match = pattern.fullmatch(path.name)
+        if match:
+            candidates.append((int(match.group(1)), path))
+    candidates.sort(key=lambda item: item[0])
+    if len(candidates) > WAF_LOG_MAX_FILES:
+        candidates = candidates[:WAF_LOG_MAX_FILES]
+        coverage_limited = True
+    else:
+        coverage_limited = False
+
+    events = []
+    bytes_read = 0
+    files_scanned = 0
+    readable_files = 0
+    for rotation, path in candidates:
+        remaining = WAF_LOG_MAX_TOTAL_BYTES - bytes_read
+        if remaining <= 0:
+            coverage_limited = True
+            break
+        is_current = path == MODSEC_LOG
+        per_file_limit = WAF_LOG_ACTIVE_TAIL_BYTES if is_current else WAF_LOG_MAX_FILE_BYTES
+        read_limit = min(per_file_limit, remaining)
+        consumed = [0]
+        truncated = [False]
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                coverage_limited = True
+                continue
+            if path.name.endswith('.gz'):
+                stream_context = gzip.open(path, 'rb')
+            else:
+                stream_context = path.open('rb')
+            with stream_context as stream:
+                if not path.name.endswith('.gz'):
+                    size = info.st_size
+                    if size > read_limit:
+                        stream.seek(max(0, size - read_limit))
+                        stream.readline()  # Drop a possibly truncated first record.
+                        coverage_limited = True
+
+                def decoded_lines():
+                    for raw_line in stream:
+                        next_size = consumed[0] + len(raw_line)
+                        if next_size > read_limit:
+                            truncated[0] = True
+                            return
+                        consumed[0] = next_size
+                        yield raw_line.decode('utf-8', 'replace')
+
+                parsed = parse_waf_lines(decoded_lines())
+            files_scanned += 1
+            readable_files += 1
+            bytes_read += consumed[0]
+            if truncated[0]:
+                coverage_limited = True
+            events.extend(
+                event for event in parsed
+                if isinstance(event, dict)
+                and isinstance(event.get('epoch'), int)
+                and event['epoch'] >= cutoff
+            )
+            # Rotated audit logs are processed newest first. Once we have the
+            # display limit, older files cannot change the newest 200 results.
+            if len(events) >= WAF_LOG_MAX_HISTORY_EVENTS:
+                coverage_limited = True
+                break
+        except (OSError, EOFError, gzip.BadGzipFile, zlib.error):
+            errors += 1
+            coverage_limited = True
+            continue
+
+    events.sort(key=lambda event: event['epoch'], reverse=True)
+    source_events = events
+    # Keep a rolling history under Guardian's private data directory. This is
+    # refreshed by the hourly Plesk task so 30 days remain available even when
+    # the system's own ModSecurity rotation keeps fewer days.
+    history_path = ROOT / 'waf-events.json'
+    history_lock = ROOT / 'waf-events.lock'
+    history_count = 0
+    history_limited = False
+    history_available = False
+    try:
+        prepare_dir()
+        lockfd = os.open(str(history_lock), os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        try:
+            os.fchmod(lockfd, 0o600)
+            fcntl.flock(lockfd, fcntl.LOCK_EX)
+            stored = read_json(history_path, {'events': []}, max_bytes=2000000)
+            merged = {}
+            for event in (stored.get('events', []) if isinstance(stored, dict) else []):
+                if (isinstance(event, dict) and isinstance(event.get('epoch'), int) and
+                        event['epoch'] >= cutoff and isinstance(event.get('rule'), str)):
+                    key = (event['epoch'], event.get('rule'), event.get('ip'),
+                           event.get('severity'), bool(event.get('blocked')))
+                    merged[key] = event
+            for event in source_events:
+                key = (event['epoch'], event.get('rule'), event.get('ip'),
+                       event.get('severity'), bool(event.get('blocked')))
+                merged[key] = event
+            history = sorted(merged.values(), key=lambda event: event['epoch'], reverse=True)
+            history_limited = len(history) > WAF_LOG_MAX_HISTORY_EVENTS
+            history = history[:WAF_LOG_MAX_HISTORY_EVENTS]
+            history_count = len(history)
+            write_json(history_path, {'updated_at': utc_now(), 'events': history}, max_bytes=2000000)
+            history_available = True
+        finally:
+            os.close(lockfd)
+    except (OSError, ValueError):
+        coverage_limited = True
+
+    stored = read_json(history_path, {}, max_bytes=2000000) if history_available else {}
+    if history_available and isinstance(stored, dict) and isinstance(stored.get('events'), list):
+        events = [event for event in stored['events']
+                  if isinstance(event, dict) and isinstance(event.get('epoch'), int) and
+                  event['epoch'] >= cutoff]
+    else:
+        events = source_events
+    events.sort(key=lambda event: event['epoch'], reverse=True)
+    events_limited = len(events) > WAF_LOG_MAX_EVENTS
+    events = events[:WAF_LOG_MAX_EVENTS]
+    available = readable_files > 0 or history_available
+    if not available:
+        return {'available': False, 'recent_events': [],
+                'note': 'ModSecurity-Audit-Log nicht lesbar oder nicht vorhanden.',
+                'window_days': WAF_LOG_WINDOW_DAYS, 'files_scanned': 0,
+                'coverage_limited': True, 'events_limited': False,
+                'history_event_count': 0, 'history_limited': False}
+
+    note = 'Aktuelles und rotiertes ModSecurity-Audit-Log der letzten 30 Tage.'
+    if events_limited:
+        note += ' Anzeige auf 200 Ereignisse begrenzt.'
+    if history_limited:
+        note += ' 30-Tage-Verlauf auf 10000 Ereignisse begrenzt.'
+    if coverage_limited or errors:
+        note += ' Abdeckung kann wegen Lese- oder Dateigrenzen unvollstaendig sein.'
+    return {'available': True, 'recent_events': events, 'tail_bytes': bytes_read,
+            'window_days': WAF_LOG_WINDOW_DAYS, 'files_scanned': files_scanned,
+            'history_event_count': history_count, 'history_limited': history_limited,
+            'coverage_limited': bool(coverage_limited or errors or history_limited),
+            'events_limited': events_limited, 'note': note}
 
 
 def blocked_ip_geo_status(fail2ban, crowdsec, waflog):
@@ -2661,12 +3040,28 @@ def history(limit=MAX_HISTORY):
 def schedules():
     data = read_json(ROOT / 'schedule.json', {'domains': {}})
     domains = data.get('domains', {}) if isinstance(data, dict) else {}
-    return {d: value for d, value in domains.items()
-            if valid_domain(d) and isinstance(value, dict) and value.get('enabled') is True}
+    result = {}
+    if not isinstance(domains, dict):
+        return result
+    for domain, value in domains.items():
+        if not valid_domain(domain) or not isinstance(value, dict) or value.get('enabled') is not True:
+            continue
+        interval = value.get('interval_hours', 24)
+        if type(interval) is not int or interval not in SCAN_INTERVAL_HOURS:
+            interval = 24
+        configured_at = value.get('configured_at', '')
+        if not isinstance(configured_at, str) or len(configured_at) > 64:
+            configured_at = ''
+        result[domain] = {'enabled': True, 'configured_at': configured_at,
+                          'interval_hours': interval}
+    return result
 
 
-def schedule_set(domain, state):
-    if os.geteuid() != 0 or not valid_domain(domain) or state not in ('on', 'off'):
+def schedule_set(domain, state, interval_hours=24):
+    if isinstance(interval_hours, str) and re.fullmatch(r'(?:24|168|720)', interval_hours):
+        interval_hours = int(interval_hours)
+    if (os.geteuid() != 0 or not valid_domain(domain) or state not in ('on', 'off') or
+            type(interval_hours) is not int or interval_hours not in SCAN_INTERVAL_HOURS):
         raise ValueError('Unzulaessige Planungseinstellung.')
     site_docroot(domain)
     prepare_dir()
@@ -2675,11 +3070,13 @@ def schedule_set(domain, state):
     if not isinstance(domains, dict):
         domains = {}
     if state == 'on':
-        domains[domain] = {'enabled': True, 'configured_at': utc_now()}
+        domains[domain] = {'enabled': True, 'configured_at': utc_now(),
+                           'interval_hours': interval_hours}
     else:
         domains.pop(domain, None)
     write_json(ROOT / 'schedule.json', {'domains': domains})
-    return {'ok': True, 'domain': domain, 'enabled': state == 'on'}
+    return {'ok': True, 'domain': domain, 'enabled': state == 'on',
+            'interval_hours': interval_hours}
 
 
 def utc_now():
@@ -2851,9 +3248,26 @@ def admin_tool_candidates(docroot):
                     phpmini_name = base == 'phpminiadmin.php'
                     phplite_name = base == 'phpliteadmin.php'
                     path_parts = pathlib.PurePosixPath(relative).parts
+                    path_parts_lower = tuple(part.lower() for part in path_parts[:-1])
                     phpmyadmin_name = (base in ('index.php', 'phpmyadmin.php') and
-                                       any(part.lower() in ('phpmyadmin', 'pma') for part in path_parts[:-1]))
-                    named_tool = adminer_name or tinyfm_name or phpmini_name or phplite_name or phpmyadmin_name
+                                       any(part == 'pma' or re.fullmatch(
+                                           r'phpmyadmin(?:[-_.][0-9][0-9._-]*)?', part)
+                                           for part in path_parts_lower))
+                    phppgadmin_name = (base in ('index.php', 'phppgadmin.php') and
+                                       any(re.fullmatch(r'phppgadmin(?:[-_.][0-9][0-9._-]*)?', part)
+                                           for part in path_parts_lower))
+                    sqlbuddy_name = (base in ('index.php', 'sqlbuddy.php') and
+                                     any(re.fullmatch(r'sqlbuddy(?:[-_.][0-9][0-9._-]*)?', part)
+                                         for part in path_parts_lower))
+                    sqlitemanager_name = (base in ('index.php', 'sqlitemanager.php') and
+                                          any(re.fullmatch(r'sqlitemanager(?:[-_.][0-9][0-9._-]*)?', part)
+                                              for part in path_parts_lower))
+                    phpldapadmin_name = (base in ('index.php', 'phpldapadmin.php') and
+                                         any(re.fullmatch(r'phpldapadmin(?:[-_.][0-9][0-9._-]*)?', part)
+                                             for part in path_parts_lower))
+                    named_tool = (adminer_name or tinyfm_name or phpmini_name or phplite_name or
+                                  phpmyadmin_name or phppgadmin_name or sqlbuddy_name or
+                                  sqlitemanager_name or phpldapadmin_name)
                     if info.st_size > MAX_ADMIN_TOOL_FILE_BYTES:
                         incomplete = incomplete or named_tool
                         continue
@@ -2889,6 +3303,14 @@ def admin_tool_candidates(docroot):
                         tool = 'phpLiteAdmin'
                     elif phpmyadmin_name and b'phpmyadmin' in prefix:
                         tool = 'phpMyAdmin'
+                    elif phppgadmin_name and b'phppgadmin' in prefix:
+                        tool = 'phpPgAdmin'
+                    elif sqlbuddy_name and (b'sql buddy' in prefix or b'sqlbuddy' in prefix):
+                        tool = 'SQL Buddy'
+                    elif sqlitemanager_name and b'sqlitemanager' in prefix:
+                        tool = 'SQLiteManager'
+                    elif phpldapadmin_name and b'phpldapadmin' in prefix:
+                        tool = 'phpLDAPadmin'
                     else:
                         continue
                     findings.append({'path': relative, 'tool': tool, 'state': 'review',
@@ -3385,7 +3807,7 @@ def prune_reports():
 
 
 def firewall_expiry_tick():
-    """Remove expired Guardian deny rules using Plesk's native rollback/confirm workflow."""
+    """Remove expired Guardian IP and port rules through Plesk's confirmed workflow."""
     if os.geteuid() != 0:
         raise ValueError('Firewall-Ablaufpruefung braucht Root-Rechte.')
     pending = read_json(FIREWALL_PENDING, {})
@@ -3400,37 +3822,59 @@ def firewall_expiry_tick():
     listing = firewall_rules()
     if not listing.get('available') or listing.get('limited'):
         raise ValueError('Plesk-Firewallregeln fuer den Ablauf koennen nicht sicher gelesen werden.')
-    active = {item['network'] for item in listing.get('rules', []) if item.get('kind', 'ip_deny') == 'ip_deny'}
+    active = {item['network'] for item in listing.get('rules', [])
+              if item.get('kind', 'ip_deny') == 'ip_deny'}
+    active_ports = {FIREWALL_PORT_EXPIRY_PREFIX + item['name']: item
+                    for item in listing.get('rules', [])
+                    if item.get('kind') == 'port' and isinstance(item.get('name'), str) and
+                    item['name'].startswith(FIREWALL_PORT_RULE_PREFIX)}
     now = time.time()
     due = []
     due_count = 0
     changed = False
-    for network, epoch in list(expiries.items()):
+    for key, epoch in list(expiries.items()):
+        if isinstance(key, str) and key.startswith(FIREWALL_PORT_EXPIRY_PREFIX):
+            port_rule = active_ports.get(key)
+            if (not key.startswith(FIREWALL_PORT_EXPIRY_PREFIX + FIREWALL_PORT_RULE_PREFIX) or
+                    port_rule is None):
+                expiries.pop(key, None)
+                changed = True
+                continue
+            if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch <= 0:
+                expiries.pop(key, None)
+                changed = True
+            elif epoch <= now:
+                due_count += 1
+                if len(due) < MAX_FIREWALL_EXPIRATIONS_PER_TICK:
+                    due.append(('port-remove', port_rule['id'], key))
+            continue
         try:
-            canonical = str(ipaddress.ip_network(network, strict=True))
+            canonical = str(ipaddress.ip_network(key, strict=True))
         except (TypeError, ValueError):
-            expiries.pop(network, None)
+            expiries.pop(key, None)
             changed = True
             continue
-        if canonical != network or not isinstance(epoch, int) or isinstance(epoch, bool) or epoch <= 0:
-            expiries.pop(network, None)
+        if canonical != key or not isinstance(epoch, int) or isinstance(epoch, bool) or epoch <= 0:
+            expiries.pop(key, None)
             changed = True
             continue
-        if network not in active:
-            expiries.pop(network, None)
+        if key not in active:
+            expiries.pop(key, None)
             changed = True
         elif epoch <= now:
             due_count += 1
             if len(due) < MAX_FIREWALL_EXPIRATIONS_PER_TICK:
-                due.append(network)
+                due.append(('unban', key, key))
     if changed:
         write_json(FIREWALL_EXPIRIES, expiries)
     removed = 0
-    for network in due:
-        firewall_action('unban', network)
+    for operation, target, key in due:
+        firewall_action(operation, target)
         firewall_action('confirm')
         removed += 1
-        incident_log('operator', 'info', '', 'Abgelaufene Guardian-Firewall-Sperre automatisch entfernt: ' + network)
+        label = 'Portregel' if operation == 'port-remove' else 'Sperre'
+        incident_log('operator', 'info', '',
+                     'Abgelaufene Guardian-Firewall-%s automatisch entfernt: %s' % (label, key))
     return {'checked': len(expiries), 'removed': removed, 'pending': False,
             'remaining_due': max(0, due_count - removed)}
 
@@ -3440,6 +3884,11 @@ def scheduled_tick():
     if os.geteuid() != 0:
         raise ValueError('Scheduler braucht Root-Rechte.')
     prepare_dir()
+    # Preserve ModSecurity events hourly before system log rotation discards them.
+    try:
+        waf_status()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
     try:
         expiry_result = firewall_expiry_tick()
         if expiry_result.get('remaining_due', 0):
@@ -3486,7 +3935,10 @@ def scheduled_tick():
     deferred = 0
     for domain in sorted(config):
         last = latest_per_domain.get(domain)
-        if last is not None and time.time() - last < 24 * 3600:
+        interval_hours = config[domain].get('interval_hours', 24)
+        if type(interval_hours) is not int or interval_hours not in SCAN_INTERVAL_HOURS:
+            interval_hours = 24
+        if last is not None and time.time() - last < interval_hours * 3600:
             continue
         try:
             site_docroot(domain)
@@ -3697,9 +4149,46 @@ def php_runtime_status():
 
 
 def http_flood_status():
-    # Do not claim rate limiting from a version string or assume nginx has limit_req.
+    nginx = binary(NGINX_PATHS)
+    module_detected = False
+    module_known = False
+    config_inspected = False
+    rules_detected = False
+    note = 'NGINX nicht gefunden; Rate-Limit-Modul und Regeln sind unbekannt.'
+    if nginx:
+        version = execute([nginx, '-V'], timeout=5)
+        version_text = ((version.stdout or '') + '\n' + (version.stderr or '')) if version else ''
+        configure = re.search(r'configure arguments:\s*(.*)', version_text)
+        if version and version.returncode == 0 and configure:
+            module_known = True
+            module_detected = '--without-http_limit_req_module' not in configure.group(1).split()
+        config = execute([nginx, '-T'], timeout=10)
+        if config and config.returncode == 0:
+            config_inspected = True
+            config_text = (config.stdout or '')[:4 * 1024 * 1024]
+            # nginx -T includes comments and every included active config file.
+            active_config = re.sub(r'(?m)^\s*#.*$', '', config_text)
+            zone_found = re.search(r'(?m)^\s*limit_req_zone\s+[^;]+;', active_config) is not None
+            rule_found = re.search(r'(?m)^\s*limit_req\s+[^;]+;', active_config) is not None
+            rules_detected = module_detected and zone_found and rule_found
+            if len(config.stdout or '') > 4 * 1024 * 1024:
+                config_inspected = False
+                rules_detected = False
+                note = 'NGINX-Konfiguration ueberschreitet das Prueflimit; aktive Regeln sind unbekannt.'
+            elif rules_detected:
+                note = 'limit_req-Modul und Regeln erkannt; Wirksamkeit je Website ist nicht geprueft.'
+            else:
+                note = 'NGINX-Konfiguration geprueft; keine aktive limit_req_zone/limit_req-Kombination erkannt.'
+        elif not module_detected:
+            note = 'NGINX ist vorhanden, aber das limit_req-Modul konnte nicht bestaetigt werden.'
+        else:
+            note = 'NGINX limit_req-Modul ist verfuegbar; die aktive Konfiguration konnte nicht geprueft werden.'
     return {'waf_log_readable': MODSEC_LOG.is_file() and os.access(str(MODSEC_LOG), os.R_OK),
-            'nginx_rate_module_detected': False, 'protection_confirmed': False}
+            'nginx_rate_module_detected': module_detected,
+            'nginx_rate_module_known': module_known,
+            'nginx_rate_rules_detected': rules_detected,
+            'nginx_config_inspected': config_inspected,
+            'nginx_note': note, 'protection_confirmed': False}
 
 
 def status():
@@ -3747,8 +4236,8 @@ def _main(argv):
             return watch_worker(argv[1])
         if len(argv) == 2 and argv[0] == 'scan-start':
             return respond(scan_start(argv[1]))
-        if len(argv) == 3 and argv[0] == 'schedule-set':
-            return respond(schedule_set(argv[1], argv[2]))
+        if len(argv) in (3, 4) and argv[0] == 'schedule-set':
+            return respond(schedule_set(argv[1], argv[2], argv[3] if len(argv) == 4 else 24))
         if argv == ['scheduled-tick']:
             return respond(scheduled_tick())
         if len(argv) == 3 and argv[0] in ('quarantine', 'restore'):
@@ -3776,7 +4265,7 @@ def _main(argv):
             return respond(fail2ban_update_jail(argv[1], settings, argv[5]))
         if len(argv) == 4 and argv[0] == 'fail2ban-restore':
             return respond(fail2ban_restore_jail(argv[1], argv[2], argv[3]))
-        if len(argv) in (2, 3, 4, 5, 6) and argv[0] == 'firewall-action':
+        if len(argv) in (2, 3, 4, 5, 6, 7) and argv[0] == 'firewall-action':
             operation = argv[1]
             target = argv[2] if len(argv) >= 4 else ''
             if len(argv) == 3 and operation not in ('port-remove', 'allowlist-remove'):
@@ -3790,11 +4279,17 @@ def _main(argv):
                 if operation != 'ban' or not argv[4].isdigit() or len(argv[4]) > 6:
                     raise ValueError('Ungueltige Firewall-Sperrdauer.')
                 ttl = int(argv[4])
-            if len(argv) == 6:
+            if len(argv) in (6, 7):
                 if operation not in ('port-allow', 'port-deny'):
                     raise ValueError('Ungueltige Port-Firewall-Aktion.')
                 port, protocol = argv[4], argv[5]
+            if len(argv) == 7:
+                if not argv[6].isdigit() or len(argv[6]) > 6:
+                    raise ValueError('Ungueltige Port-Regeldauer.')
+                ttl = int(argv[6])
             return respond(firewall_action(operation, target, remote, ttl, port, protocol))
+        if len(argv) == 7 and argv[0] == 'firewall-rule-edit':
+            return respond(firewall_rule_edit(*argv[1:]))
         if len(argv) == 2 and argv[0] == 'firewall-debug-set' and argv[1] in ('on', 'off'):
             return respond(firewall_debug_set(argv[1] == 'on'))
         if len(argv) == 4 and argv[0] == 'worker':
@@ -3817,6 +4312,7 @@ def debug_action_stage(argv):
                'alerts-test', 'alerts-retry', 'quarantine', 'restore', 'firewall-ban',
                'firewall-unban', 'firewall-port-allow', 'firewall-port-deny',
                'firewall-port-remove', 'firewall-allowlist-add', 'firewall-allowlist-remove',
+               'firewall-rule-edit',
                'fail2ban-ban', 'fail2ban-unban', 'fail2ban-details', 'fail2ban-set',
                'fail2ban-restore', 'fail2ban-global-details', 'fail2ban-global-set',
                'fail2ban-global-restore',

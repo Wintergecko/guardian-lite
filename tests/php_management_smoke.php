@@ -81,8 +81,8 @@ function checkManagement($condition, $message) { if (!$condition) { throw new Ru
 $_SESSION['guardian_lite_csrf'] = 'test-token';
 $controller = new IndexController();
 $controller->request->post = ['csrf' => 'test-token', 'operation' => 'cloud-save',
-    'abuseipdb_key' => 'PRIVATE_API_SECRET', 'turnstile_secret' => 'PRIVATE_TURNSTILE_SECRET', 'consent' => '1'];
-try { $controller->manageAction(); } catch (ManagementRedirect $e) { checkManagement(strpos($e->getMessage(), '#guardian-tab-management') !== false, 'Wrong management redirect'); }
+    'return_tab' => 'more', 'abuseipdb_key' => 'PRIVATE_API_SECRET', 'turnstile_secret' => 'PRIVATE_TURNSTILE_SECRET', 'consent' => '1'];
+try { $controller->manageAction(); } catch (ManagementRedirect $e) { checkManagement(strpos($e->getMessage(), '#guardian-tab-more') !== false, 'Wrong management redirect'); }
 [$command, $args, $env, $stdin] = pm_ApiCli::$calls[0];
 checkManagement($command === 'guardian-manager' && $args === ['request'] && $env === [], 'Secrets must use stdin, not arguments/environment');
 $request = json_decode($stdin, true);
@@ -113,7 +113,7 @@ $controller->request->post = ['csrf' => 'test-token', 'operation' => 'port-allow
     'network' => '203.0.113.25', 'port' => '2222', 'protocol' => 'tcp'];
 try { $controller->firewallAction(); } catch (ManagementRedirect $e) {}
 checkManagement(pm_ApiCli::$calls[4][1] === ['firewall-action', 'port-allow', '203.0.113.25',
-    '198.51.100.4', '2222', 'tcp'], 'Port allow rule did not use the fixed helper interface');
+    '198.51.100.4', '2222', 'tcp', '0'], 'Port allow rule did not use the fixed helper interface');
 
 $controller->request->post = ['csrf' => 'test-token', 'operation' => 'port-remove', 'rule_id' => '77'];
 try { $controller->firewallAction(); } catch (ManagementRedirect $e) {}

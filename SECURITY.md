@@ -1,4 +1,52 @@
-# Guardian Lite v0.28.61 – Sicherheitsmodell und Grenzen
+# Guardian Lite v0.28.76 – Sicherheitsmodell und Grenzen
+
+## 0.28.76 – Bearbeitung bestehender Plesk-Regeln
+
+- Unterstützte benutzerdefinierte Eingangsregeln werden nach Abgleich der Plesk-ID und eines Fingerabdrucks über die Plesk-CLI bearbeitet. Standardregeln und Regeln mit Guardian-Ablaufverwaltung bleiben ausgenommen.
+- Die Regel wird zunächst vorläufig angewendet. Guardian vergleicht den gemeldeten Regelstand vor der Bestätigung. Der getrennte Verbindungstest prüft die tatsächliche Erreichbarkeit.
+
+## 0.28.75 – Fail2Ban-Menütrennung
+
+- Fail2Ban-Defaults und Sperrlisten führen auf getrennte Ziele; Änderungen an globalen Werten bleiben hinter Admin- und CSRF-Prüfung.
+- Der statische Fallback führt ohne React zu einer erklärenden Defaults-Ansicht und erhält die lesbare Sperrlisten-Seite.
+
+## 0.28.74 – Navigation und Untermenüs
+
+- Menüschalter verwenden native Buttons mit `aria-expanded`; sichtbare Dropdown-Pfeile spiegeln den geöffneten Zustand.
+- Untermenüs bleiben dem jeweiligen Hauptmenü zugeordnet und werden am rechten Fensterrand nach innen ausgerichtet.
+
+## 0.28.73 – Horizontale Navigation
+
+- Die horizontale Modulnavigation erhält Tastaturfokusmarkierungen und bleibt bei schmalen Ansichten bedienbar.
+- Untermenüs bleiben dem jeweiligen Hauptmenü zugeordnet und öffnen sich unterhalb der Menüleiste.
+
+## 0.28.72 – Lesbarkeit und Formulare
+
+- Theme-gebundene Kontrastfarben verhindern graue Textstellen auf dunklen Flächen und erhalten lesbare Zustände in hellen und dunklen Plesk-Themes.
+- Beschriftungen der globalen Fail2Ban-Defaults sind als getrennte Textelemente ausgezeichnet und bleiben bei schmalen Ansichten lesbar.
+
+## 0.28.71 – Plesk-Theme-Kontrast
+
+- Die Guardian-Navigation verwendet abgestimmte Text- und Hintergrundfarben, statt Farbvariablen der Plesk-Seitenleiste ungepaart zu uebernehmen.
+- Helles und dunkles Thema werden getrennt gestylt; Bedienelemente behalten lesbaren Kontrast.
+
+## 0.28.70 – Sichere Formular-Rueckleitung
+
+- Ein Formular kann nur auf eine feste Allowlist interner Guardian-Tabs zurueckleiten; externe Redirect-Ziele werden nicht akzeptiert.
+- Ohne JavaScript ordnet der Controller die Verwaltungsaktion einem festen Tab zu.
+
+## 0.28.69 – Mehrdomain-NGINX-Rate-Limits
+
+- Globale NGINX-Zonen werden ausschliesslich in der Guardian-eigenen Datei im `http`-Kontext verwaltet; pro Website wird nur der markierte Bereich in Plesks `vhost_nginx.conf` ersetzt.
+- Plesk-Konfiguration wird neu erzeugt und mit `nginx -t` geprueft, bevor NGINX neu geladen wird. Fehler fuehren zum Rueckbau; Wiederherstellungen verlangen ein passendes Backup und einen aktuellen Fingerprint.
+- Messmodus ist Standard. Enforce kann Anfragen einer Website mit HTTP 429 abweisen und muss zuerst auf einer Testwebsite beobachtet werden.
+- Hinter Proxy/CDN muss die vertrauenswuerdige Besucher-IP bereits in NGINX korrekt gesetzt sein. `limit_req` ist kein Schutz vor volumetrischen DDoS-Angriffen.
+
+## 0.28.68 – Webschutz-Ereignisverlauf
+
+- ModSecurity-Logs werden read-only aus aktiven und rotierten Dateien erfasst. Guardian speichert den begrenzten Verlauf root-geschützt unter `/var/lib/guardian-lite/waf-events.json`.
+- Protokollinhalte werden auf Regel-ID, IP-Adresse, Blockierungsstatus, Schweregrad und Zeit reduziert; Request-Header und Request-Bodies werden nicht gespeichert.
+- Verlauf: höchstens 10000 Ereignisse oder 30 Tage; die UI zeigt die 200 neuesten Ereignisse. Grenzen und unvollständige Logabdeckung werden angezeigt.
 
 ## 0.28.61 – Baseline-Quota je Domain
 

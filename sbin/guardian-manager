@@ -39,11 +39,19 @@ spec = importlib.util.spec_from_loader(loader.name, loader)
 h = importlib.util.module_from_spec(spec)
 loader.exec_module(h)
 PHP_BASE = pathlib.Path('/opt/plesk/php')
+NGINX_BINARIES = ('/usr/sbin/nginx', '/usr/bin/nginx', '/usr/local/nginx/sbin/nginx')
+NGINX_HTTPDMNG = pathlib.Path('/usr/local/psa/admin/sbin/httpdmng')
+NGINX_CONF_DIR = pathlib.Path('/etc/nginx/conf.d')
+NGINX_VHOST_SYSTEM = pathlib.Path('/var/www/vhosts/system')
+NGINX_RATE_ZONE_FILE = NGINX_CONF_DIR / 'zz-guardian-rate-limits.conf'
+NGINX_RATE_BEGIN = '# BEGIN GUARDIAN NGINX RATE LIMIT'
+NGINX_RATE_END = '# END GUARDIAN NGINX RATE LIMIT'
 SNuffle_COMMIT = '1d8614af85a1baa52656f3adbd4684772df91288'
 VERSION = re.compile(r'^8\.[0-5]$')
 HEX = re.compile(r'^[a-f0-9]{64}$')
 BASELINE_QUOTA_BYTES = 512 * 1024 * 1024
 BASELINE_DOMAIN_QUOTA_BYTES = 128 * 1024 * 1024
+BASELINE_TRUST_MARKER = 'administrator-attested; not vendor-authenticated'
 BACKUP_QUOTA_BYTES = 256 * 1024 * 1024
 MAX_BACKUPS = 200
 CRS_GPG_FINGERPRINT = '36006F0E0BA167832158821138EEACA1AB8A6E72'
@@ -55,7 +63,7 @@ STORAGE_CACHE_TTL = 15
 AUDIT_LOG_MAX_BYTES = 10 * 1024 * 1024
 AUDIT_ACTIONS = frozenset({
     'php-backup', 'php-restore', 'runtime-set', 'runtime-install', 'waf-set', 'waf-engine',
-    'waf-restore', 'crs-activate', 'crs-rollback', 'cloud-save', 'ignore-add', 'ignore-remove',
+    'waf-restore', 'nginx-rate-set', 'nginx-rate-restore', 'crs-activate', 'crs-rollback', 'cloud-save', 'ignore-add', 'ignore-remove',
     'global-ignore-add', 'global-ignore-remove', 'baseline-create', 'baseline-delete',
     'backup-delete', 'retention-prune', 'repair-set', 'repair', 'repair-rollback', 'bots-set',
     'job-delete', 'jobs-delete-finished',
@@ -103,7 +111,7 @@ JOOMLA_CHECKSUM_MAX_FILE_BYTES = 64 * 1024 * 1024
 JOOMLA_CHECKSUM_MAX_FINDINGS = 100
 BEGIN = '; BEGIN GUARDIAN MANAGED\n'
 END = '; END GUARDIAN MANAGED\n'
-CRON_FILES = (pathlib.Path('/etc/crontab'),)
+CRON_FILES = (pathlib.Path('/etc/crontab'), pathlib.Path('/etc/anacrontab'))
 CRON_DIRS = (pathlib.Path('/etc/cron.d'), pathlib.Path('/etc/cron.hourly'),
              pathlib.Path('/etc/cron.daily'), pathlib.Path('/etc/cron.weekly'),
              pathlib.Path('/etc/cron.monthly'), pathlib.Path('/var/spool/cron'),
@@ -302,6 +310,12 @@ def audit_state(request=None):
             if action in ('crs-activate', 'crs-rollback'):
                 crs_path = crs_config_file()
                 fingerprints[str(crs_path)] = audit_file_fingerprint(crs_path)
+        if action in ('nginx-rate-set', 'nginx-rate-restore'):
+            domain = request.get('domain', '')
+            if isinstance(domain, str) and h.valid_domain(domain):
+                zone_path, site_path = nginx_rate_paths(domain)
+                fingerprints[str(zone_path)] = audit_file_fingerprint(zone_path)
+                fingerprints[str(site_path)] = audit_file_fingerprint(site_path)
         if action == 'waf-engine' and isinstance(request.get('domain'), str) and h.valid_domain(request['domain']):
             output = plesk(['subscription', '--show-web-app-firewall', request['domain']])
             fingerprints['plesk/waf-engine/' + request['domain']] = digest(output.encode('utf-8'))
@@ -375,7 +389,7 @@ def audit_backup_ids(request, result, before, after):
             value = result.get(key)
             if isinstance(value, str) and re.fullmatch(r'[a-f0-9]{32}', value):
                 ids.add(value)
-    if request.get('action') in ('php-restore', 'waf-restore', 'backup-delete'):
+    if request.get('action') in ('php-restore', 'waf-restore', 'nginx-rate-restore', 'backup-delete'):
         value = request.get('backup')
         if isinstance(value, str) and re.fullmatch(r'[a-f0-9]{32}', value):
             ids.add(value)
@@ -721,6 +735,353 @@ def waf_set(domain, mode, limit, expected, scope='all', paths=''):
     save_config(settings)
     h.incident_log('operator', 'warning', domain, 'Guardian WAF ' + mode)
     return {'message': 'WAF-Regeln installiert und Apache neu geladen. HTTP-Wirksamkeitspruefung erforderlich.', 'backup': backup}
+
+
+def nginx_rate_zone(domain):
+    if not h.valid_domain(domain):
+        raise ValueError('Ungueltige Zieldomain fuer NGINX-Rate-Limit.')
+    return 'guardian_' + hashlib.sha256(domain.encode('ascii')).hexdigest()[:16]
+
+
+def nginx_rate_block(domain, policy):
+    if not isinstance(policy, dict) or policy.get('mode') not in ('off', 'detect', 'enforce'):
+        raise ValueError('Ungueltige NGINX-Rate-Limit-Policy.')
+    limit = policy.get('limit')
+    if type(limit) is not int or not 10 <= limit <= 10000:
+        raise ValueError('Rate-Limit muss zwischen 10 und 10000 Anfragen je Minute liegen.')
+    if policy['mode'] == 'off':
+        return ''
+    zone = nginx_rate_zone(domain)
+    lines = [NGINX_RATE_BEGIN,
+             'limit_req zone=%s burst=20;' % zone,
+             'limit_req_status 429;']
+    if policy['mode'] == 'detect':
+        lines.append('limit_req_dry_run on;')
+    lines.append(NGINX_RATE_END)
+    return '\n'.join(lines) + '\n'
+
+
+def nginx_rate_zone_config(policies):
+    if not isinstance(policies, dict):
+        raise ValueError('NGINX-Rate-Limit-Liste ist ungueltig.')
+    lines = ['# Guardian managed']
+    for domain in sorted(policies):
+        policy = policies[domain]
+        if not h.valid_domain(domain) or not isinstance(policy, dict):
+            raise ValueError('Ungueltiger Domain-Eintrag in NGINX-Rate-Limit-Liste.')
+        if policy.get('mode') not in ('off', 'detect', 'enforce'):
+            raise ValueError('Ungueltiger Modus in NGINX-Rate-Limit-Liste.')
+        limit = policy.get('limit')
+        if type(limit) is not int or not 10 <= limit <= 10000:
+            raise ValueError('Ungueltiger Grenzwert in NGINX-Rate-Limit-Liste.')
+        if policy['mode'] != 'off':
+            lines.append('limit_req_zone $binary_remote_addr zone=%s:10m rate=%dr/m;' %
+                         (nginx_rate_zone(domain), limit))
+    return ('\n'.join(lines) + '\n').encode('ascii') if len(lines) > 1 else None
+
+
+def nginx_rate_replace_block(data, block):
+    if not isinstance(data, bytes) or len(data) > 512 * 1024:
+        raise ValueError('Plesk-vHost-Konfiguration ist zu gross.')
+    begin = NGINX_RATE_BEGIN.encode('ascii')
+    end = NGINX_RATE_END.encode('ascii')
+    if data.count(begin) != data.count(end) or data.count(begin) > 1:
+        raise ValueError('Guardian-NGINX-Regelblock ist beschaedigt oder doppelt vorhanden.')
+    pattern = re.compile(rb'(?m)^' + re.escape(begin) + rb'\r?\n.*?^' +
+                         re.escape(end) + rb'\r?\n?', re.S)
+    match = pattern.search(data)
+    if match:
+        result = data[:match.start()] + data[match.end():]
+    else:
+        result = data
+    if block:
+        if not block.startswith(NGINX_RATE_BEGIN + '\n') or not block.endswith(NGINX_RATE_END + '\n'):
+            raise ValueError('Guardian-NGINX-Regelblock ungueltig.')
+        if result and not result.endswith(b'\n'):
+            result += b'\n'
+        result += block.encode('ascii')
+    return result
+
+
+def _safe_nginx_directory(path):
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise ValueError('Plesk-/NGINX-Konfigurationsverzeichnis fehlt.') from exc
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise ValueError('Unsicheres Plesk-/NGINX-Konfigurationsverzeichnis.')
+
+
+def nginx_rate_paths(domain):
+    if not h.valid_domain(domain):
+        raise ValueError('Ungueltige Zieldomain.')
+    domain_dir = NGINX_VHOST_SYSTEM / domain
+    conf_dir = domain_dir / 'conf'
+    for directory in (NGINX_VHOST_SYSTEM, domain_dir, conf_dir, NGINX_CONF_DIR):
+        _safe_nginx_directory(directory)
+    return NGINX_RATE_ZONE_FILE, conf_dir / 'vhost_nginx.conf'
+
+
+def nginx_rate_read(path):
+    if path.is_symlink():
+        raise ValueError('Symlink in NGINX-Konfiguration abgelehnt.')
+    try:
+        data, info = checked(path, 512 * 1024)
+        return data, info, True
+    except FileNotFoundError:
+        return b'', None, False
+
+
+def nginx_rate_expected_block(domain, policies):
+    policy = policies.get(domain)
+    return nginx_rate_block(domain, policy) if policy else ''
+
+
+def nginx_rate_get_block(data):
+    begin = NGINX_RATE_BEGIN.encode('ascii')
+    end = NGINX_RATE_END.encode('ascii')
+    if data.count(begin) != data.count(end) or data.count(begin) > 1:
+        raise ValueError('Guardian-NGINX-Regelblock ist beschaedigt oder doppelt vorhanden.')
+    if not data.count(begin):
+        return ''
+    match = re.search(rb'(?m)^' + re.escape(begin) + rb'\r?\n.*?^' +
+                      re.escape(end) + rb'\r?\n?', data, re.S)
+    if not match:
+        raise ValueError('Guardian-NGINX-Regelblock kann nicht gelesen werden.')
+    return match.group(0).decode('ascii')
+
+
+def nginx_rate_fingerprint(policies):
+    zones = nginx_rate_zone_config(policies)
+    global_path = NGINX_RATE_ZONE_FILE
+    _safe_nginx_directory(NGINX_CONF_DIR)
+    global_data, _, _ = nginx_rate_read(global_path)
+    records = []
+    for domain in sorted(policies):
+        zone_path, site_path = nginx_rate_paths(domain)
+        site_data, _, _ = nginx_rate_read(site_path)
+        records.append([domain, digest(site_data)])
+    payload = json.dumps({'policies': policies, 'zones': digest(global_data),
+                          'sites': records}, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return digest(payload)
+
+
+def nginx_rate_status(policies):
+    expected_zones = nginx_rate_zone_config(policies)
+    _safe_nginx_directory(NGINX_CONF_DIR)
+    actual_zones, _, zones_exist = nginx_rate_read(NGINX_RATE_ZONE_FILE)
+    zones_ok = (expected_zones is None and not zones_exist) or actual_zones == expected_zones
+    sites = []
+    for domain in sorted(policies):
+        zone_path, site_path = nginx_rate_paths(domain)
+        site_data, _, exists = nginx_rate_read(site_path)
+        expected = nginx_rate_expected_block(domain, policies)
+        try:
+            actual = nginx_rate_get_block(site_data)
+        except ValueError:
+            actual = None
+        site_ok = ((exists and actual == expected) or
+                   (not exists and expected == ''))
+        sites.append({'domain': domain, 'mode': policies[domain]['mode'],
+                      'limit': policies[domain]['limit'], 'zone': nginx_rate_zone(domain),
+                      'state': 'ok' if zones_ok and site_ok else 'abweichend',
+                      'backup': policies[domain].get('backup', '')})
+    return {'sites': sites, 'zones_state': 'ok' if zones_ok else 'abweichend',
+            'sha256': nginx_rate_fingerprint(policies)}
+
+
+def nginx_rate_preview(domain, mode, limit, expected):
+    if not h.valid_domain(domain) or mode not in ('off', 'detect', 'enforce'):
+        raise ValueError('Ungueltige NGINX-Rate-Limit-Einstellung.')
+    if type(limit) is not int or not 10 <= limit <= 10000:
+        raise ValueError('Rate-Limit muss zwischen 10 und 10000 Anfragen je IP und Minute liegen.')
+    h.site_docroot(domain)
+    policies = config().get('nginx_rate_limits', {})
+    if not isinstance(policies, dict):
+        raise ValueError('Guardian-NGINX-Rate-Limit-Konfiguration ungueltig.')
+    if not HEX.fullmatch(expected) or not hmac.compare_digest(nginx_rate_fingerprint(policies), expected):
+        raise ValueError('NGINX-Rate-Limit-Status hat sich geaendert. Seite neu laden.')
+    _, site_path = nginx_rate_paths(domain)
+    current_site, _, _ = nginx_rate_read(site_path)
+    proposed = dict(policies)
+    proposed[domain] = {'mode': mode, 'limit': limit}
+    block = nginx_rate_block(domain, proposed[domain])
+    return {'domain': domain, 'mode': mode, 'limit': limit,
+            'global_zone_file': nginx_rate_zone_config(proposed).decode('ascii')
+            if nginx_rate_zone_config(proposed) else '(keine aktive Zone)',
+            'website_rules': block or '(Regeln fuer diese Website werden entfernt)',
+            'note': 'Vorschau: keine Datei geaendert und kein Dienst neu geladen.'}
+
+
+def nginx_rate_save_backup(domain, previous_policy, previous_block):
+    snapshot = {'schema': 1, 'domain': domain, 'policy': previous_policy,
+                'block': base64.b64encode(previous_block.encode('ascii')).decode('ascii')
+                if previous_block else None}
+    data = json.dumps(snapshot, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    check_backup_capacity(len(data))
+    token = uuid.uuid4().hex
+    atomic(root() / 'backups' / (token + '.bin'), data)
+    h.write_json(root() / 'backups' / (token + '.json'), {
+        'id': token, 'kind': 'nginx-rate', 'identity': domain, 'sha256': digest(data),
+        'mode': 0o600, 'gid': os.getgid(), 'created_at': h.utc_now()})
+    invalidate_storage_cache()
+    return token
+
+
+def nginx_rate_apply(domain):
+    httpdmng = NGINX_HTTPDMNG
+    nginx = h.binary(NGINX_BINARIES)
+    systemctl = h.binary(h.SYSTEMCTL_PATHS)
+    if not httpdmng.is_file() or not nginx or not systemctl:
+        raise ValueError('Plesk httpdmng, NGINX oder systemctl fehlt.')
+    run([str(httpdmng), '--reconfigure-domain', domain], timeout=120)
+    run([nginx, '-t'], timeout=30)
+    run([systemctl, 'reload', 'nginx'], timeout=30)
+
+
+def _nginx_rate_write(path, data, previous_info=None):
+    if data is None:
+        if path.is_symlink():
+            raise ValueError('Symlink als NGINX-Ziel abgelehnt.')
+        path.unlink(missing_ok=True)
+        return
+    mode = stat.S_IMODE(previous_info.st_mode) if previous_info else 0o644
+    gid = previous_info.st_gid if previous_info else 0
+    atomic(path, data, mode, gid=gid)
+
+
+def nginx_rate_validate_managed_state(domain, policies, zone_path, site_path):
+    expected_zones = nginx_rate_zone_config(policies)
+    current_zones, _, zones_exist = nginx_rate_read(zone_path)
+    if (expected_zones is None and zones_exist) or (expected_zones is not None and current_zones != expected_zones):
+        raise ValueError('Globale Guardian-NGINX-Zonendatei wurde geaendert. Erst Zustand pruefen; nichts ueberschrieben.')
+    current_site, _, site_exists = nginx_rate_read(site_path)
+    expected_block = nginx_rate_expected_block(domain, policies)
+    actual_block = nginx_rate_get_block(current_site)
+    if actual_block != expected_block:
+        raise ValueError('Plesk-vHost-Regelblock weicht vom Guardian-Status ab. Erst Konfiguration pruefen; nichts ueberschrieben.')
+    return current_site, site_exists, current_zones, zones_exist, actual_block
+
+
+def nginx_rate_store(domain, mode, limit, expected):
+    if not h.valid_domain(domain) or mode not in ('off', 'detect', 'enforce'):
+        raise ValueError('Ungueltige NGINX-Rate-Limit-Einstellung.')
+    if type(limit) is not int or not 10 <= limit <= 10000:
+        raise ValueError('Rate-Limit muss zwischen 10 und 10000 Anfragen je IP und Minute liegen.')
+    h.site_docroot(domain)
+    policies = config().get('nginx_rate_limits', {})
+    if not isinstance(policies, dict):
+        raise ValueError('Guardian-NGINX-Rate-Limit-Konfiguration ungueltig.')
+    policies = dict(policies)
+    if not HEX.fullmatch(expected) or not hmac.compare_digest(nginx_rate_fingerprint(policies), expected):
+        raise ValueError('NGINX-Rate-Limit-Status hat sich geaendert. Seite neu laden und Vorschau wiederholen.')
+    zone_path, site_path = nginx_rate_paths(domain)
+    current_site, site_exists, current_zones, zones_exist, old_block = \
+        nginx_rate_validate_managed_state(domain, policies, zone_path, site_path)
+    site_info = None
+    if site_exists:
+        _, site_info = checked(site_path, 512 * 1024)
+    previous_policy = policies.get(domain)
+    backup = nginx_rate_save_backup(domain, previous_policy, old_block)
+    updated = dict(previous_policy or {})
+    updated.update({'mode': mode, 'limit': limit, 'backup': backup,
+                    'updated_at': h.utc_now()})
+    policies[domain] = updated
+    new_block = nginx_rate_block(domain, updated)
+    new_site = nginx_rate_replace_block(current_site, new_block)
+    new_zones = nginx_rate_zone_config(policies)
+    old_config = config()
+    try:
+        _nginx_rate_write(site_path, new_site if new_site or site_exists else None, site_info)
+        _nginx_rate_write(zone_path, new_zones)
+        old_config['nginx_rate_limits'] = policies
+        save_config(old_config)
+        nginx_rate_apply(domain)
+    except Exception:
+        _nginx_rate_write(site_path, current_site if site_exists else None, site_info)
+        _nginx_rate_write(zone_path, current_zones if zones_exist else None)
+        old_config['nginx_rate_limits'] = dict(old_config.get('nginx_rate_limits', {}))
+        if previous_policy is None:
+            old_config['nginx_rate_limits'].pop(domain, None)
+        else:
+            old_config['nginx_rate_limits'][domain] = previous_policy
+        save_config(old_config)
+        try:
+            nginx_rate_apply(domain)
+        except Exception as rollback_error:
+            raise ValueError('NGINX-Aenderung fehlgeschlagen und Rueckbau ebenfalls: ' + str(rollback_error)[:160])
+        raise
+    invalidate_storage_cache()
+    h.incident_log('operator', 'warning', domain,
+                   'NGINX-Rate-Limit pro Website auf ' + mode + ' gesetzt')
+    return {'message': 'Plesk-vHost und globale NGINX-Zone geprueft und angewendet.',
+            'domain': domain, 'mode': mode, 'limit': limit, 'backup': backup,
+            'protection_confirmed': False}
+
+
+def nginx_rate_restore(domain, token, expected):
+    if not h.valid_domain(domain) or not re.fullmatch(r'[a-f0-9]{32}', token) or not HEX.fullmatch(expected):
+        raise ValueError('Ungueltige NGINX-Rate-Limit-Wiederherstellung.')
+    h.site_docroot(domain)
+    settings = config()
+    policies = settings.get('nginx_rate_limits', {})
+    if not isinstance(policies, dict):
+        raise ValueError('Guardian-NGINX-Rate-Limit-Konfiguration ungueltig.')
+    policies = dict(policies)
+    if not hmac.compare_digest(nginx_rate_fingerprint(policies), expected):
+        raise ValueError('NGINX-Rate-Limit-Status hat sich geaendert. Seite neu laden.')
+    meta = h.read_json(root() / 'backups' / (token + '.json'), {})
+    data, _ = checked(root() / 'backups' / (token + '.bin'), 600000)
+    if (meta.get('id') != token or meta.get('kind') != 'nginx-rate' or
+            meta.get('identity') != domain or digest(data) != meta.get('sha256')):
+        raise ValueError('Wiederherstellungsbackup passt nicht zu dieser Website oder ist beschaedigt.')
+    current_policies = dict(policies)
+    try:
+        snapshot = json.loads(data.decode('utf-8'))
+        previous_policy = snapshot.get('policy')
+        prior_block = snapshot.get('block')
+        if (snapshot.get('schema') != 1 or snapshot.get('domain') != domain or
+                (previous_policy is not None and not isinstance(previous_policy, dict)) or
+                (prior_block is not None and not isinstance(prior_block, str))):
+            raise ValueError
+        previous_block = base64.b64decode(prior_block, validate=True).decode('ascii') if prior_block else ''
+        if previous_policy is not None and previous_block != nginx_rate_block(domain, previous_policy):
+            raise ValueError
+        if previous_policy is None and previous_block:
+            raise ValueError
+    except (ValueError, UnicodeError, TypeError):
+        raise ValueError('NGINX-Wiederherstellungsbackup ist ungueltig.')
+    zone_path, site_path = nginx_rate_paths(domain)
+    current_site, site_exists, current_zones, zones_exist, old_block = \
+        nginx_rate_validate_managed_state(domain, policies, zone_path, site_path)
+    _, site_info = checked(site_path, 512 * 1024) if site_exists else (b'', None)
+    rollback_backup = nginx_rate_save_backup(domain, policies.get(domain), old_block)
+    if previous_policy is None:
+        policies.pop(domain, None)
+    else:
+        policies[domain] = previous_policy
+    new_site = nginx_rate_replace_block(current_site, previous_block)
+    new_zones = nginx_rate_zone_config(policies)
+    try:
+        _nginx_rate_write(site_path, new_site if new_site or site_exists else None, site_info)
+        _nginx_rate_write(zone_path, new_zones)
+        settings['nginx_rate_limits'] = policies
+        save_config(settings)
+        nginx_rate_apply(domain)
+    except Exception:
+        _nginx_rate_write(site_path, current_site if site_exists else None, site_info)
+        _nginx_rate_write(zone_path, current_zones if zones_exist else None)
+        settings['nginx_rate_limits'] = current_policies
+        save_config(settings)
+        try:
+            nginx_rate_apply(domain)
+        except Exception as rollback_error:
+            raise ValueError('Rollback fehlgeschlagen und Rueckbau ebenfalls: ' + str(rollback_error)[:160])
+        raise
+    invalidate_storage_cache()
+    h.incident_log('operator', 'warning', domain, 'NGINX-Rate-Limit-Website aus Backup wiederhergestellt')
+    return {'message': 'Vorheriger NGINX-Website-Regelsatz wiederhergestellt und getestet.',
+            'domain': domain, 'backup': rollback_backup, 'protection_confirmed': False}
 
 
 def waf_engine_mode(output):
@@ -1440,12 +1801,19 @@ def baseline_inventory(settings=None):
         except OSError:
             continue
         manifest = h.read_json(folder / 'manifest.json', {}, max_bytes=2_000_000)
+        if not isinstance(manifest, dict):
+            manifest = {}
         usage = directory_usage(folder)
-        domain = manifest.get('domain', '') if isinstance(manifest, dict) else ''
+        domain = manifest.get('domain', '')
+        source_scan = manifest.get('scan', '')
+        if not isinstance(source_scan, str) or not h.JOB_ID.fullmatch(source_scan):
+            source_scan = ''
         result.append({'id': folder.name, 'domain': domain if h.valid_domain(domain) else '',
-                       'created_at': manifest.get('created_at', '') if isinstance(manifest, dict) else '',
+                       'created_at': manifest.get('created_at', ''),
                        'files': len(manifest.get('files', {})) if isinstance(manifest.get('files'), dict) else 0,
                        'bytes': usage['bytes'], 'incomplete': not bool(manifest) or usage['incomplete'],
+                       'source_scan': source_scan,
+                       'administrator_attested': manifest.get('trust') == BASELINE_TRUST_MARKER,
                        'active': isinstance(active.get(domain), dict) and active[domain].get('id') == folder.name,
                        'autorepair': any(value == folder.name for value in autorepair.values())})
     return result
@@ -1499,11 +1867,15 @@ def backup_delete(token):
     waf_settings = settings.get('waf', {})
     if isinstance(waf_settings, dict) and waf_settings.get('backup') == token:
         raise ValueError('Dieses Backup ist die aktuelle Guardian-WAF-Wiederherstellungsquelle.')
+    nginx_policies = settings.get('nginx_rate_limits', {})
+    if isinstance(nginx_policies, dict) and any(
+            isinstance(item, dict) and item.get('backup') == token for item in nginx_policies.values()):
+        raise ValueError('Dieses Backup ist die aktuelle NGINX-Website-Wiederherstellungsquelle.')
     meta_path = root() / 'backups' / (token + '.json')
     blob_path = root() / 'backups' / (token + '.bin')
     meta = h.read_json(meta_path, {})
     legacy_waf_engine = not meta and not meta_path.exists() and not meta_path.is_symlink()
-    if not legacy_waf_engine and (meta.get('id') != token or meta.get('kind') not in ('php', 'waf', 'waf-engine')):
+    if not legacy_waf_engine and (meta.get('id') != token or meta.get('kind') not in ('php', 'waf', 'waf-engine', 'nginx-rate')):
         raise ValueError('Verwaltetes PHP-/WAF-Backup nicht gefunden.')
     data, _ = checked(blob_path)
     if not legacy_waf_engine and digest(data) != meta.get('sha256'):
@@ -1512,7 +1884,7 @@ def backup_delete(token):
     if not legacy_waf_engine:
         meta_path.unlink()
     kind = meta.get('kind', 'waf-engine')
-    identity = meta.get('identity', '') if kind in ('waf', 'waf-engine') else ''
+    identity = meta.get('identity', '') if kind in ('waf', 'waf-engine', 'nginx-rate') else ''
     h.incident_log('operator', 'warning', identity,
                    'Administrator hat ein %s-Wiederherstellungsbackup dauerhaft geloescht: %s' % (kind, token))
     invalidate_storage_cache()
@@ -1580,8 +1952,13 @@ def retention_plan(days):
     backups = []
     settings = config()
     active_waf_backup = settings.get('waf', {}).get('backup', '') if isinstance(settings.get('waf'), dict) else ''
+    nginx_policies = settings.get('nginx_rate_limits', {})
+    active_nginx_backups = {item.get('backup') for item in nginx_policies.values()
+                            if isinstance(nginx_policies, dict) and isinstance(item, dict) and
+                            isinstance(item.get('backup'), str)} if isinstance(nginx_policies, dict) else set()
     for item in public_backup_inventory():
-        if item.get('kind') not in ('php', 'waf') or item.get('id') == active_waf_backup:
+        if (item.get('kind') not in ('php', 'waf', 'nginx-rate') or
+                item.get('id') == active_waf_backup or item.get('id') in active_nginx_backups):
             continue
         created = _retention_epoch(item.get('created_at'))
         if created is None:
@@ -1636,7 +2013,7 @@ def public_backup_inventory():
         item = h.read_json(path, {})
         if not isinstance(item, dict) or not re.fullmatch(r'[a-f0-9]{32}', str(item.get('id', ''))):
             continue
-        if item.get('kind') not in ('php', 'waf', 'waf-engine'):
+        if item.get('kind') not in ('php', 'waf', 'waf-engine', 'nginx-rate'):
             continue
         try:
             blob_info = (root() / 'backups' / (item['id'] + '.bin')).lstat()
@@ -1732,7 +2109,7 @@ def baseline(domain, trusted):
             raise ValueError('Keine geeigneten Dateien fuer Baseline vorhanden.')
         info = {'id': token, 'domain': domain, 'docroot': str(docroot), 'uid': uid, 'gid': gid,
                 'files': entries, 'created_at': h.utc_now(), 'scan': latest['id'],
-                'trust': 'administrator-attested; not vendor-authenticated'}
+                'trust': BASELINE_TRUST_MARKER}
         h.write_json(destination / 'manifest.json', info)
         captured_bytes = directory_usage(destination)['bytes']
         if baseline_bytes + captured_bytes > BASELINE_QUOTA_BYTES:
@@ -3317,7 +3694,7 @@ def joomla_checksum_fetch(version):
     if not JOOMLA_VERSION.fullmatch(version):
         raise ValueError('Ungueltige Joomla-Version fuer die Pruefsummenabfrage.')
     url = 'https://getpanopticon.com/checksums/joomla/%s/sha256.json.gz' % version
-    request = urllib.request.Request(url, headers={'User-Agent': 'Guardian-Lite/0.28.61 joomla-integrity',
+    request = urllib.request.Request(url, headers={'User-Agent': 'Guardian-Lite/0.28.76 joomla-integrity',
                                                    'Accept': 'application/gzip'})
 
     class SameHostRedirects(urllib.request.HTTPRedirectHandler):
@@ -3487,6 +3864,14 @@ def diagnostics(domain='', http_probe=False):
 def public_status():
     prepare()
     settings = config()
+    nginx_policies = settings.get('nginx_rate_limits', {})
+    if not isinstance(nginx_policies, dict):
+        nginx_policies = {}
+    try:
+        nginx_rate = nginx_rate_status(nginx_policies)
+    except (OSError, ValueError) as exc:
+        nginx_rate = {'sites': [], 'zones_state': 'unbekannt', 'sha256': '',
+                      'error': str(exc)[:180]}
     ignore_hashes = settings.get('ignore_hashes', {})
     if not isinstance(ignore_hashes, dict):
         ignore_hashes = {}
@@ -3552,6 +3937,8 @@ def public_status():
     if not isinstance(joomla_checksum_reports, dict):
         joomla_checksum_reports = {}
     return {'ok': True, 'handlers': handlers, 'backups': backups, 'waf': settings.get('waf', {}),
+            'nginx_rate': nginx_rate, 'nginx_rate_limits': nginx_policies,
+            'nginx_rate_sha256': nginx_rate.get('sha256', ''),
             'crs': crs_status(settings),
             'waf_sha256': waf_sha, 'cloud': {'consent': bool(settings.get('cloud_consent')),
             'abuseipdb_configured': bool(settings.get('abuseipdb_key')),
@@ -3731,6 +4118,15 @@ def _dispatch(request, lock_held=False):
         if action == 'waf-set':
             return waf_set(request.get('domain', ''), request.get('mode', ''), request.get('limit', 120), request.get('sha256', ''),
                            request.get('scope', 'all'), request.get('paths', ''))
+        if action == 'nginx-rate-preview':
+            return nginx_rate_preview(request.get('domain', ''), request.get('mode', 'detect'),
+                                      request.get('limit', 120), request.get('sha256', ''))
+        if action == 'nginx-rate-set':
+            return nginx_rate_store(request.get('domain', ''), request.get('mode', 'detect'),
+                                    request.get('limit', 120), request.get('sha256', ''))
+        if action == 'nginx-rate-restore':
+            return nginx_rate_restore(request.get('domain', ''), request.get('backup', ''),
+                                      request.get('sha256', ''))
         if action == 'domain-status':
             return domain_status(request.get('domains', []))
         if action == 'waf-engine':

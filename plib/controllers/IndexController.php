@@ -3,10 +3,29 @@
 class IndexController extends pm_Controller_Action
 {
     protected $_accessLevel = 'admin';
-    private const GUARDIAN_VERSION = '0.28.61';
+    private const GUARDIAN_VERSION = '0.28.76';
     private const LAST_MALWARE_ACTION_KEY = 'guardian_malware_last_action_v1';
+    private const MANAGEMENT_FLASH_KEY = 'guardian_management_action_flash';
     private const DEFAULT_UPDATE_REPO = 'Wintergecko/guardian-lite';
     private const LAST_UPDATE_KEY = 'guardian_update_last_check_v1';
+
+    public static function parseWafEngineMode($output)
+    {
+        if (!is_string($output)) {
+            return 'unknown';
+        }
+        $patterns = [
+            '/\[\s*waf[-_ ]rule[-_ ]engine\s*\]\s*(on|off|detection[-_ ]?only)\b/i',
+            '/(?:waf[-_ ]rule[-_ ]engine|rule[-_ ]engine|mode|modus)\s*[:=]\s*(on|off|detection[-_ ]?only)\b/i',
+        ];
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $output, $match)) {
+                $mode = strtolower(str_replace(['-', '_', ' '], '', $match[1]));
+                return in_array($mode, ['on', 'off', 'detectiononly'], true) ? $mode : 'unknown';
+            }
+        }
+        return 'unknown';
+    }
 
     public function init()
     {
@@ -128,13 +147,29 @@ class IndexController extends pm_Controller_Action
         return $data;
     }
 
+    private function managementReturnTab($operation)
+    {
+        $more = ['php-backup', 'php-restore', 'runtime-set', 'runtime-install', 'waf-preview',
+            'waf-set', 'waf-engine', 'waf-restore', 'nginx-rate-preview', 'nginx-rate-set',
+            'nginx-rate-restore', 'reputation', 'bots-set', 'crs-stage', 'crs-activate', 'crs-rollback'];
+        $malware = ['ignore-add', 'ignore-remove', 'global-ignore-add', 'global-ignore-remove',
+            'baseline-create', 'baseline-delete', 'repair-set', 'repair', 'repair-rollback',
+            'cron-audit', 'wp-checksum-audit', 'wp-plugin-checksum-audit', 'wp-theme-checksum-audit',
+            'joomla-checksum-audit', 'wp-db-scan', 'wp-db-clamav-scan', 'cms-db-clamav-scan',
+            'job-delete', 'jobs-delete-finished'];
+        if (in_array($operation, $more, true)) { return 'more'; }
+        if (in_array($operation, $malware, true)) { return 'malware'; }
+        return 'settings';
+    }
+
     public function manageAction()
     {
         $this->verifyPost();
         $post = $this->getRequest();
         $operation = (string)$post->getPost('operation', '');
         $allowed = ['php-backup', 'php-restore', 'runtime-set', 'runtime-install', 'waf-preview',
-                    'waf-set', 'waf-engine', 'waf-restore', 'cloud-save', 'reputation', 'ignore-add', 'ignore-remove',
+                    'waf-set', 'waf-engine', 'waf-restore', 'nginx-rate-preview', 'nginx-rate-set', 'nginx-rate-restore',
+                    'cloud-save', 'reputation', 'ignore-add', 'ignore-remove',
                     'global-ignore-add', 'global-ignore-remove', 'baseline-create', 'baseline-delete',
                     'repair-set', 'repair', 'repair-rollback', 'bots-set', 'diagnostics', 'cron-audit',
                     'wp-checksum-audit', 'wp-plugin-checksum-audit', 'joomla-checksum-audit', 'wp-db-scan', 'wp-db-clamav-scan', 'cms-db-clamav-scan',
@@ -182,9 +217,14 @@ class IndexController extends pm_Controller_Action
         } catch (\Throwable $e) {
             $record = ['ok' => false, 'operation' => $operation, 'at' => time(), 'error' => substr($e->getMessage(), 0, 300)];
         }
-        // Only the manager's sanitized response is persisted, never the request with keys.
-        pm_Settings::set('guardian_management_result', json_encode($record, JSON_INVALID_UTF8_SUBSTITUTE));
-        $this->redirect(pm_Context::getBaseUrl() . '#guardian-tab-management');
+        $requestedTab = (string)$post->getPost('return_tab', '');
+        $allowedTabs = ['overview', 'incidents', 'firewall', 'malware', 'more', 'docker', 'settings'];
+        $returnTab = in_array($requestedTab, $allowedTabs, true)
+            ? $requestedTab : $this->managementReturnTab($operation);
+        $record['return_tab'] = $returnTab;
+        // Keep the sanitized response for the redirect in this administrator's session.
+        $_SESSION[self::MANAGEMENT_FLASH_KEY] = $record;
+        $this->redirect(pm_Context::getBaseUrl() . '#guardian-tab-' . $returnTab);
     }
 
     public function managementExportAction()
@@ -326,7 +366,9 @@ class IndexController extends pm_Controller_Action
     {
         $this->view->management = [];
         $this->view->managementError = '';
-        $this->view->managementResult = json_decode((string)pm_Settings::get('guardian_management_result'), true) ?: [];
+        $managementResult = $_SESSION[self::MANAGEMENT_FLASH_KEY] ?? [];
+        unset($_SESSION[self::MANAGEMENT_FLASH_KEY]);
+        $this->view->managementResult = is_array($managementResult) ? $managementResult : [];
         try {
             $this->view->management = $this->manager();
         } catch (\Throwable $e) {
@@ -404,10 +446,7 @@ class IndexController extends pm_Controller_Action
                 throw new RuntimeException(trim((string)$result['stderr']));
             }
             $output = trim((string)$result['stdout']);
-            $this->view->waf = ['detail' => $output, 'mode' => 'unknown'];
-            if (preg_match('/(?:waf[-_ ]rule[-_ ]engine|rule[-_ ]engine)\s*[:=]\s*(on|off|detectiononly)/i', $output, $m)) {
-                $this->view->waf['mode'] = strtolower($m[1]);
-            }
+            $this->view->waf = ['detail' => $output, 'mode' => self::parseWafEngineMode($output)];
         } catch (Exception $e) {
             $this->view->wafError = $e->getMessage();
         }
@@ -476,7 +515,9 @@ class IndexController extends pm_Controller_Action
                 // Do not claim success if the helper acknowledged a different domain/state.
                 $expected = $args[2] === 'on';
                 if (($result['domain'] ?? '') !== $domain
-                    || !isset($result['enabled']) || (bool)$result['enabled'] !== $expected) {
+                    || !isset($result['enabled']) || (bool)$result['enabled'] !== $expected
+                    || !isset($result['interval_hours'])
+                    || (int)$result['interval_hours'] !== (int)$args[3]) {
                     throw new RuntimeException('Scan-Planung konnte nicht bestaetigt werden.');
                 }
             }
@@ -517,11 +558,17 @@ class IndexController extends pm_Controller_Action
         $this->verifyPost();
         $domain = (string)$this->getRequest()->getPost('domain', '');
         $mode = (string)$this->getRequest()->getPost('mode', '');
-        if (!$this->isDomainKnown($domain) || !in_array($mode, ['on', 'off'], true)) {
+        $interval = (string)$this->getRequest()->getPost('interval_hours', '24');
+        if (!$this->isDomainKnown($domain) || !in_array($mode, ['on', 'off'], true)
+            || !in_array($interval, ['24', '168', '720'], true)) {
             throw new pm_Exception('Ungueltige Scan-Planung.');
         }
         pm_Settings::set('guardian_scan_selected_domain', $domain);
-        $this->finishMalwareAction('schedule', $domain, ['schedule-set', $domain, $mode], 'Scan-Planung fuer ' . $domain . ' ' . ($mode === 'on' ? 'aktiviert.' : 'deaktiviert.'));
+        $intervalLabels = ['24' => 'taeglich', '168' => 'woechentlich', '720' => 'alle 30 Tage'];
+        $message = 'Scan-Planung fuer ' . $domain . ' ' . ($mode === 'on'
+            ? 'gesetzt (' . $intervalLabels[$interval] . ').' : 'deaktiviert.');
+        $this->finishMalwareAction('schedule', $domain,
+            ['schedule-set', $domain, $mode, $interval], $message);
     }
 
     public function quarantineAction()
@@ -967,7 +1014,7 @@ class IndexController extends pm_Controller_Action
         $this->verifyPost();
         $request = $this->getRequest();
         $operation = (string)$request->getPost('operation', '');
-        if (!in_array($operation, ['ban', 'unban', 'port-allow', 'port-deny', 'port-remove',
+        if (!in_array($operation, ['ban', 'unban', 'port-allow', 'port-deny', 'port-remove', 'rule-edit',
             'debug-on', 'debug-off',
             'allowlist-add', 'allowlist-remove', 'confirm', 'cancel'], true)) {
             throw new pm_Exception('Ungueltige Plesk-Firewall-Aktion.');
@@ -1015,12 +1062,15 @@ class IndexController extends pm_Controller_Action
             } elseif (in_array($operation, ['port-allow', 'port-deny'], true)) {
                 $port = (string)$request->getPost('port', '');
                 $protocol = (string)$request->getPost('protocol', '');
+                $ttl = (string)$request->getPost('ttl', '0');
                 if (!preg_match('/^[1-9][0-9]{0,4}$/D', $port) || (int)$port > 65535 ||
-                    !in_array($protocol, ['tcp', 'udp'], true)) {
-                    throw new pm_Exception('Port oder Transportprotokoll ungueltig.');
+                    !in_array($protocol, ['tcp', 'udp'], true) ||
+                    !in_array($ttl, ['0', '3600', '86400', '604800'], true)) {
+                    throw new pm_Exception('Port, Transportprotokoll oder Regeldauer ungueltig.');
                 }
                 $arguments[] = $port;
                 $arguments[] = $protocol;
+                $arguments[] = $ttl;
             }
             $this->finishAction($arguments,
                 'Plesk-Firewall-Aenderung wurde gestartet.');
@@ -1033,6 +1083,34 @@ class IndexController extends pm_Controller_Action
             }
             $this->finishAction(['firewall-action', 'port-remove', $ruleId],
                 'Plesk-Firewall-Portregel wird entfernt.');
+            return;
+        }
+        if ($operation === 'rule-edit') {
+            $ruleId = $request->getPost('rule_id', '');
+            $fingerprint = $request->getPost('edit_token', '');
+            $name = $request->getPost('rule_name', '');
+            $action = $request->getPost('rule_action', '');
+            $source = $request->getPost('source', '');
+            $ports = $request->getPost('ports', '');
+            if (!is_string($ruleId) || !is_string($fingerprint) || !is_string($name) ||
+                !is_string($action) || !is_string($source) || !is_string($ports)) {
+                throw new pm_Exception('Regelaenderung enthaelt ungueltige Felder.');
+            }
+            $name = trim($name);
+            $source = trim($source);
+            $ports = trim($ports);
+            if (!preg_match('/^[0-9]{1,12}$/D', $ruleId) || !preg_match('/^[a-f0-9]{64}$/D', $fingerprint) ||
+                $name === '' || strlen($name) > 120 || preg_match('/[\x00-\x1F\x7F]/', $name) ||
+                !in_array($action, ['allow', 'deny'], true) || strlen($source) > 200 || strlen($ports) > 100) {
+                throw new pm_Exception('Regelname, Quelle, Portliste oder Regel-ID ist ungueltig.');
+            }
+            try {
+                $this->helper(['firewall-rule-edit', $ruleId, $fingerprint, $name, $action, $source, $ports]);
+                $this->_status->addMessage('info', 'Plesk-Regelaenderung gestartet. Verbindung testen und anschliessend bestaetigen.');
+            } catch (Exception $e) {
+                $this->_status->addMessage('error', $e->getMessage());
+            }
+            $this->redirect(pm_Context::getBaseUrl() . '#guardian-firewall');
             return;
         }
         if ($operation === 'confirm' && $request->getPost('tested', '') !== '1') {

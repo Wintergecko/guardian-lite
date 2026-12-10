@@ -888,3 +888,362 @@
   .guardian.sentinel-enabled .sentinel-sidebar { position: static; }
   .guardian.sentinel-enabled .sentinel-nav-group ul { background: var(--pul-color-bg-surface, #fff); }
 }
+
+/* Consistent readable contrast for every Guardian menu in both Plesk themes. */
+.guardian.sentinel-enabled.sentinel-light {
+  --sentinel-readable-strong: #1e293b;
+  --sentinel-readable-body: #334155;
+  --sentinel-readable-muted: #475569;
+  --sentinel-readable-surface: #fff;
+  --sentinel-readable-sidebar: #f7f9fc;
+  --sentinel-readable-panel: #f8fafc;
+  --sentinel-readable-hover: #eaf3ed;
+  --sentinel-readable-border: #cbd5e1;
+  --sentinel-readable-link: #075985;
+  --sentinel-readable-success: #166534;
+  --sentinel-readable-danger: #b91c1c;
+}
+.guardian.sentinel-enabled.sentinel-dark {
+  --sentinel-bg: #0b1120;
+  --sentinel-panel: #17243a;
+  --sentinel-border: #34445c;
+  --sentinel-readable-strong: #f1f5f9;
+  --sentinel-readable-body: #dbe5f1;
+  --sentinel-readable-muted: #c0ccda;
+  --sentinel-readable-surface: #0b1120;
+  --sentinel-readable-sidebar: #0b1120;
+  --sentinel-readable-panel: #111c2f;
+  --sentinel-readable-hover: #1d2b42;
+  --sentinel-readable-border: #34445c;
+  --sentinel-readable-link: #93c5fd;
+  --sentinel-readable-success: #86efac;
+  --sentinel-readable-danger: #fca5a5;
+}
+
+.guardian.sentinel-enabled .sentinel-sidebar,
+.guardian.sentinel-enabled .sentinel-overview,
+.guardian.sentinel-enabled .sentinel-react-content,
+.guardian.sentinel-enabled .sentinel-fail2ban,
+.guardian.sentinel-enabled .sentinel-settings-group,
+.guardian.sentinel-enabled .sentinel-docker-card,
+.guardian.sentinel-enabled .sentinel-docker-dialog,
+.guardian.sentinel-enabled .sentinel-settings-card,
+.guardian.sentinel-enabled .sentinel-firewall-kpis article,
+.guardian.sentinel-enabled .sentinel-kpis article,
+.guardian.sentinel-enabled .sentinel-jail-settings div {
+  color: var(--sentinel-readable-body);
+  border-color: var(--sentinel-readable-border);
+}
+.guardian.sentinel-enabled .sentinel-sidebar { background: var(--sentinel-readable-sidebar); }
+.guardian.sentinel-enabled .sentinel-overview,
+.guardian.sentinel-enabled .sentinel-react-content { background: var(--sentinel-readable-surface); }
+.guardian.sentinel-enabled .sentinel-fail2ban,
+.guardian.sentinel-enabled .sentinel-settings-group,
+.guardian.sentinel-enabled .sentinel-docker-card,
+.guardian.sentinel-enabled .sentinel-docker-dialog,
+.guardian.sentinel-enabled .sentinel-firewall-kpis article,
+.guardian.sentinel-enabled .sentinel-kpis article,
+.guardian.sentinel-enabled .sentinel-jail-settings div { background: var(--sentinel-readable-panel); }
+.guardian.sentinel-enabled .sentinel-settings-card { color: var(--sentinel-readable-body); background: var(--sentinel-readable-surface); }
+
+.guardian.sentinel-enabled .sentinel-brand,
+.guardian.sentinel-enabled .sentinel-route-header h1,
+.guardian.sentinel-enabled .sentinel-overview-heading h1,
+.guardian.sentinel-enabled .sentinel-event-table h2,
+.guardian.sentinel-enabled .sentinel-docker-section > h2,
+.guardian.sentinel-enabled .sentinel-docker-card > header h3,
+.guardian.sentinel-enabled .sentinel-docker-dialog h2,
+.guardian.sentinel-enabled .sentinel-settings-heading h2,
+.guardian.sentinel-enabled .sentinel-settings-group > header h3,
+.guardian.sentinel-enabled .sentinel-settings-card > span,
+.guardian.sentinel-enabled .sentinel-fail2ban h2,
+.guardian.sentinel-enabled .sentinel-fail2ban-form h3,
+.guardian.sentinel-enabled .sentinel-fail2ban-backups h3,
+.guardian.sentinel-enabled .sentinel-recent-events h2,
+.guardian.sentinel-enabled .sentinel-jail-settings dd,
+.guardian.sentinel-enabled .sentinel-table-scroll td,
+.guardian.sentinel-enabled .sentinel-table-scroll th,
+.guardian.sentinel-enabled .sentinel-kpis strong,
+.guardian.sentinel-enabled .sentinel-firewall-kpis article strong {
+  color: var(--sentinel-readable-strong);
+}
+.guardian.sentinel-enabled .sentinel-nav-group > button { color: var(--sentinel-readable-body); }
+.guardian.sentinel-enabled .sentinel-nav-group > button:hover,
+.guardian.sentinel-enabled .sentinel-nav-group > button.is-active,
+.guardian.sentinel-enabled .sentinel-nav-group > button.is-open,
+.guardian.sentinel-enabled .sentinel-nav-group a:hover { color: var(--sentinel-readable-strong); background: var(--sentinel-readable-hover); }
+.guardian.sentinel-enabled .sentinel-nav-group ul { color: var(--sentinel-readable-body); background: var(--sentinel-readable-surface); border-color: var(--sentinel-readable-border); }
+.guardian.sentinel-enabled .sentinel-nav-group a,
+.guardian.sentinel-enabled .sentinel-event-export,
+.guardian.sentinel-enabled .sentinel-recent-events > button { color: var(--sentinel-readable-link); }
+
+.guardian.sentinel-enabled .sentinel-route-header p,
+.guardian.sentinel-enabled .sentinel-overview-heading p,
+.guardian.sentinel-enabled .sentinel-sidebar-controls label,
+.guardian.sentinel-enabled .sentinel-module-description,
+.guardian.sentinel-enabled .sentinel-event-toolbar label,
+.guardian.sentinel-enabled .sentinel-event-table > header > span,
+.guardian.sentinel-enabled .sentinel-table-scroll th,
+.guardian.sentinel-enabled .sentinel-kpis article > span,
+.guardian.sentinel-enabled .sentinel-kpis article > small,
+.guardian.sentinel-enabled .sentinel-firewall-kpis article span,
+.guardian.sentinel-enabled .sentinel-live-state,
+.guardian.sentinel-enabled .sentinel-settings-heading > p,
+.guardian.sentinel-enabled .sentinel-settings-heading > span,
+.guardian.sentinel-enabled .sentinel-settings-group > header p,
+.guardian.sentinel-enabled .sentinel-settings-card > small,
+.guardian.sentinel-enabled .sentinel-settings-card > strong,
+.guardian.sentinel-enabled .sentinel-settings-note,
+.guardian.sentinel-enabled .sentinel-detail-note,
+.guardian.sentinel-enabled .sentinel-detail-message,
+.guardian.sentinel-enabled .sentinel-docker-version,
+.guardian.sentinel-enabled .sentinel-docker-card dt,
+.guardian.sentinel-enabled .sentinel-docker-card > header span,
+.guardian.sentinel-enabled .sentinel-docker-card > header code,
+.guardian.sentinel-enabled .sentinel-docker-dialog > p,
+.guardian.sentinel-enabled .sentinel-docker-inline-form label,
+.guardian.sentinel-enabled .sentinel-docker-dialog label,
+.guardian.sentinel-enabled .sentinel-jail-settings dt,
+.guardian.sentinel-enabled .sentinel-fail2ban-form label,
+.guardian.sentinel-enabled .sentinel-fail2ban-backups time,
+.guardian.sentinel-enabled .sentinel-fail2ban-backups p,
+.guardian.sentinel-enabled .sentinel-recent-events p,
+.guardian.sentinel-enabled .sentinel-recent-events li small,
+.guardian.sentinel-enabled .sentinel-pagination {
+  color: var(--sentinel-readable-muted);
+}
+.guardian.sentinel-enabled .sentinel-detail-error,
+.guardian.sentinel-enabled .sentinel-docker .sentinel-detail-error { color: var(--sentinel-readable-danger); }
+.guardian.sentinel-enabled .sentinel-detail-success,
+.guardian.sentinel-enabled .sentinel-docker-card > header .is-running { color: var(--sentinel-readable-success); }
+
+.guardian.sentinel-enabled .sentinel-sidebar-controls select,
+.guardian.sentinel-enabled .sentinel-event-toolbar input[type="search"],
+.guardian.sentinel-enabled .sentinel-event-toolbar select,
+.guardian.sentinel-enabled .sentinel-fail2ban-heading select,
+.guardian.sentinel-enabled .sentinel-fail2ban-form input,
+.guardian.sentinel-enabled .sentinel-docker input,
+.guardian.sentinel-enabled .sentinel-docker select,
+.guardian.sentinel-enabled .sentinel-docker textarea {
+  color: var(--sentinel-readable-strong);
+  background: var(--sentinel-readable-surface);
+  border-color: var(--sentinel-readable-border);
+  color-scheme: inherit;
+}
+.guardian.sentinel-enabled .sentinel-event-tabs button { color: var(--sentinel-readable-link); }
+.guardian.sentinel-enabled .sentinel-event-tabs button[aria-selected="true"] { color: var(--sentinel-readable-strong); }
+.guardian.sentinel-enabled .sentinel-table-scroll th { background: var(--sentinel-readable-panel); }
+.guardian.sentinel-enabled .sentinel-table-scroll code { color: var(--sentinel-readable-body); }
+.guardian.sentinel-enabled .sentinel-pagination button,
+.guardian.sentinel-enabled .sentinel-docker button { color: var(--sentinel-readable-body); background: var(--sentinel-readable-panel); border-color: var(--sentinel-readable-border); }
+.guardian.sentinel-enabled .sentinel-pagination button:hover,
+.guardian.sentinel-enabled .sentinel-docker button:hover { background: var(--sentinel-readable-hover); }
+.guardian.sentinel-enabled .sentinel-fail2ban-global .sentinel-fail2ban-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: end;
+}
+.guardian.sentinel-enabled .sentinel-fail2ban-form label { min-width: 0; gap: 7px; font-size: 12px; line-height: 1.4; }
+.guardian.sentinel-enabled .sentinel-fail2ban-form label > span { display: block; min-height: 2.8em; }
+.guardian.sentinel-enabled .sentinel-fail2ban-form input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 38px; }
+.guardian.sentinel-enabled .sentinel-fail2ban-global .sentinel-fail2ban-form button {
+  grid-column: 1 / -1;
+  min-height: 38px;
+  align-self: end;
+  justify-self: start;
+}
+.guardian.sentinel-enabled .sentinel-firewall details > form,
+.guardian.sentinel-enabled .sentinel-firewall > section[aria-live] form {
+  display: grid;
+  min-width: 250px;
+  gap: 8px;
+  margin: 10px 0;
+}
+.guardian.sentinel-enabled .sentinel-firewall details > form label,
+.guardian.sentinel-enabled .sentinel-firewall > section[aria-live] label {
+  display: grid;
+  gap: 4px;
+  color: var(--sentinel-readable-muted);
+  font-size: 11px;
+}
+.guardian.sentinel-enabled .sentinel-firewall details input,
+.guardian.sentinel-enabled .sentinel-firewall details select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 180px;
+  min-height: 34px;
+  padding: 6px 8px;
+  color: var(--sentinel-readable-strong);
+  background: var(--sentinel-readable-surface);
+  border: 1px solid var(--sentinel-readable-border);
+  border-radius: 4px;
+  font: inherit;
+}
+.guardian.sentinel-enabled .sentinel-firewall details button,
+.guardian.sentinel-enabled .sentinel-firewall > section[aria-live] button {
+  justify-self: start;
+  min-height: 34px;
+  padding: 6px 11px;
+  color: var(--sentinel-readable-strong);
+  background: var(--sentinel-readable-panel);
+  border: 1px solid var(--sentinel-readable-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.guardian.sentinel-enabled .sentinel-nav-group > button,
+.guardian.sentinel-enabled .sentinel-nav-group a { font-size: 13px; }
+.guardian.sentinel-enabled .sentinel-detail-note,
+.guardian.sentinel-enabled .sentinel-detail-message,
+.guardian.sentinel-enabled .sentinel-settings-note,
+.guardian.sentinel-enabled .sentinel-pagination,
+.guardian.sentinel-enabled .sentinel-docker-version,
+.guardian.sentinel-enabled .sentinel-event-table > header > span,
+.guardian.sentinel-enabled .sentinel-recent-events li small,
+.guardian.sentinel-enabled .sentinel-severity { font-size: 12px; }
+.guardian.sentinel-enabled .sentinel-sidebar-controls label,
+.guardian.sentinel-enabled .sentinel-docker-card dt,
+.guardian.sentinel-enabled .sentinel-jail-settings dt,
+.guardian.sentinel-enabled .sentinel-fail2ban-backups time,
+.guardian.sentinel-enabled .sentinel-fail2ban-backups p { font-size: 11px; }
+
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages { color: var(--sentinel-readable-body); }
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages p,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages td,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages th,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-small { color: var(--sentinel-readable-muted) !important; }
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-card,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-stat,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-subsection,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-map-panel,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-protection-panel,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-dashboard-trend,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-debug,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages .guardian-firewall-console {
+  color: var(--sentinel-readable-body);
+  background: var(--sentinel-readable-panel);
+  border-color: var(--sentinel-readable-border);
+}
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages h2,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages h3,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages strong { color: var(--sentinel-readable-strong); }
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages input,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages select,
+.guardian.sentinel-enabled.sentinel-dark .guardian-pages textarea {
+  color: var(--sentinel-readable-strong) !important;
+  background: var(--sentinel-readable-surface) !important;
+  border-color: var(--sentinel-readable-border) !important;
+  -webkit-text-fill-color: var(--sentinel-readable-strong) !important;
+}
+.guardian.sentinel-enabled :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--sentinel-readable-link);
+  outline-offset: 2px;
+}
+
+/* Place the module navigation above the active page, like the Plesk top bar. */
+.guardian-shell.sentinel-ready {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 14px;
+}
+.guardian-shell.sentinel-ready .guardian-pages { grid-column: 1; grid-row: 3; }
+.guardian.sentinel-enabled.sentinel-module-active .guardian-shell.sentinel-ready .guardian-pages { grid-column: 1; grid-row: 3; }
+.guardian-shell.sentinel-ready .sentinel-sidebar {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  z-index: 50;
+  top: auto;
+  width: 100%;
+  min-height: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 6px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--sentinel-readable-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+.sentinel-nav {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.sentinel-nav-group { flex: 0 0 auto; }
+.guardian.sentinel-enabled .sentinel-nav-group > button {
+  width: auto;
+  min-height: 38px;
+  padding: 0 10px;
+  justify-content: flex-start;
+  gap: 8px;
+  border-left: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  white-space: nowrap;
+}
+.sentinel-nav-caret {
+  display: inline-block;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1;
+  transition: transform .16s ease, color .16s ease;
+}
+.sentinel-nav-group > button[aria-expanded="true"] .sentinel-nav-caret {
+  color: #15803d;
+  transform: rotate(180deg);
+}
+.guardian.sentinel-enabled .sentinel-nav-group > button.is-active {
+  color: #17643a;
+  font-weight: 600;
+  border-bottom-color: #2e9b55;
+}
+.sentinel-nav-group ul {
+  top: calc(100% + 4px);
+  left: 0;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 32px));
+  max-height: min(65vh, 480px);
+  padding: 6px;
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgb(15 23 42 / 16%);
+}
+.sentinel-nav-group:last-child ul { left: auto; right: 0; }
+.guardian.sentinel-enabled .sentinel-nav-group a { padding: 10px 12px; border-radius: 6px; }
+.guardian.sentinel-enabled .sentinel-nav-group a:hover { color: #17643a; background: #edf7f0; }
+.sentinel-sidebar-controls {
+  grid-auto-flow: column;
+  grid-template-columns: auto minmax(120px, auto);
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 0 12px;
+  border-top: 0;
+  border-left: 1px solid var(--sentinel-readable-border);
+}
+.sentinel-sidebar-controls label { white-space: nowrap; }
+.sentinel-sidebar-controls select { width: auto; min-width: 120px; }
+.sentinel-overview { grid-column: 1; grid-row: 2; width: 100%; box-sizing: border-box; }
+.sentinel-route-header { grid-column: 1; grid-row: 2; padding: 4px 0; }
+.sentinel-react-content { grid-column: 1; grid-row: 3; width: 100%; margin: 0; box-sizing: border-box; }
+.guardian.sentinel-enabled .guardian-foot { grid-column: 1; grid-row: 4; width: 100%; box-sizing: border-box; }
+
+@media (max-width: 700px) {
+  .guardian-shell.sentinel-ready { grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 10px; }
+  .guardian-shell.sentinel-ready .sentinel-sidebar { flex-direction: column; align-items: stretch; gap: 8px; }
+  .sentinel-nav { flex: 0 0 auto; flex-wrap: wrap; overflow: visible; }
+  .guardian.sentinel-enabled .sentinel-nav-group > button { min-height: 40px; }
+  .sentinel-nav-group ul { top: calc(100% + 2px); left: 0; min-width: 210px; }
+  .sentinel-sidebar-controls {
+    grid-auto-flow: unset;
+    grid-template-columns: auto minmax(120px, 1fr);
+    padding: 8px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--sentinel-readable-border);
+  }
+  .sentinel-sidebar-controls select { width: 100%; }
+  .sentinel-route-header { padding: 4px 0; }
+}

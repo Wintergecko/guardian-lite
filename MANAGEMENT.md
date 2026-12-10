@@ -1,4 +1,4 @@
-# Guardian Lite 0.28.61 – Schutzverwaltung und Plesk-Praxistest
+# Guardian Lite 0.28.76 – Schutzverwaltung und Plesk-Praxistest
 
 Der Turnstile-Anmeldeschutz bietet feste WordPress-, Joomla- und allgemeine Login-Profile. Waehle das Profil je Domain; bekannte API-Pfade und WordPress XML-RPC werden in den neuen Profilen nicht herausgefordert.
 
@@ -167,6 +167,8 @@ Echte HTTPS-PHP-Proben bestaetigten die Funktion fuer `gz590.eu` und `wordpress.
 
 ## WAF und HTTP-Botlimits
 
+Apache-ModSecurity-Regeln werden pro Website bereitgestellt; der Guardian-Apache-Regelsatz verwaltet dabei weiterhin eine Zieldomain zur Zeit. Fuer mehrere unabhaengig verwaltete Websites steht darunter der separate NGINX-Bot-/Flood-Schutz zur Verfuegung.
+
 Guardian verwaltet ausschliesslich `zz-guardian.conf` in einem unterstuetzten Apache-ModSecurity-Include-Verzeichnis. Es wird **ein Zielhost** verwaltet; ein neues Ziel ersetzt das bisherige Guardian-Ziel. Die Regel-IDs 9974100–9974103 sind reserviert. Bestehende Drittanbieter-Regeln werden nicht editiert.
 
 - **Vorschau** zeigt die erzeugten Regeln ohne Installation.
@@ -176,6 +178,12 @@ Guardian verwaltet ausschliesslich `zz-guardian.conf` in einem unterstuetzten Ap
 - **WAF-Rollback** stellt ein Guardian-Backup nach Fingerprint-Pruefung wieder her.
 
 Apache muss ModSecurity v2 und `mod_unique_id` geladen haben und ein vorhandenes `SecDataDir` verwenden. Guardian prueft Syntax und tatsaechliche Einbindung, bevor Apache neu geladen wird. Die Plesk-WAF muss fuer wirksames Blockieren eingeschaltet sein. Der Domain-WAF-Modus wird ueber die dokumentierte Plesk-CLI gesetzt.
+
+### NGINX-Regeln je Website
+
+Guardian haelt die Zonendefinitionen gemeinsam unter `/etc/nginx/conf.d/zz-guardian-rate-limits.conf`; diese Datei wird im globalen `http`-Kontext eingebunden. Fuer jede Domain wird eine deterministische, getrennte NGINX-Zone definiert und der passende Regelblock in Plesks `/var/www/vhosts/system/<domain>/conf/vhost_nginx.conf` gepflegt. Pro Website koennen Messmodus, 429-Sperre und Aus unabhaengig gesetzt werden. Fremde Zeilen in der Plesk-Datei bleiben ausserhalb des markierten Guardian-Blocks erhalten.
+
+Beim Anwenden re-konfiguriert Guardian den Plesk-vHost, fuehrt `nginx -t` aus und laedt NGINX nur nach erfolgreichem Syntaxcheck neu. Schlaegt der Vorgang fehl, stellt Guardian Website-Datei, globale Zonendatei und Richtlinienkonfiguration wieder her. Ein Website-Rollback ist an ein geschuetztes Backup und den aktuellen Fingerprint gebunden. Messmodus ist vorausgewaehlt und blockiert keine Anfragen. Die 429-Sperre greift fuer die ganze Website; zuerst Client-IP und Grenzwert in der realen Proxy/CDN-Kette pruefen.
 
 ### OWASP Core Rule Set verwalten
 

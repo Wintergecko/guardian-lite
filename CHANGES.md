@@ -1,3 +1,56 @@
+## 0.28.76 – Plesk-Regeln und einmalige Aktionsmeldungen
+
+- Unterstützte benutzerdefinierte Eingangsregeln lassen sich anhand ihrer Plesk-ID bearbeiten. Guardian prüft den zuletzt geladenen Regelstand und nutzt Plesks Bestätigung mit Zeitlimit.
+- Aktionsergebnisse erscheinen einmal in der Sitzung des ausführenden Administrators.
+- Direkte Links auf Guardian-Menüpunkte öffnen den jeweiligen Unterbereich.
+
+## 0.28.75 – Fail2Ban-Defaults als eigener Menüpunkt
+
+- Trennt „Alle Sperrlisten“ von „Fail2Ban · globale Defaults“ im Firewall-Menü.
+- Die Listen öffnen weiterhin die kombinierte Ansicht; globale Defaults öffnen die eigene Verwaltungsseite.
+
+## 0.28.74 – Ruhigere Firewall-Navigation
+
+- Ersetzt Plus/Minus-Zeichen durch Dropdown-Pfeile und gestaltet die Menüleiste flacher und klarer.
+- Richtet das letzte Untermenü nach innen aus, damit es am rechten Fensterrand sichtbar bleibt.
+
+## 0.28.73 – Navigation oben angeordnet
+
+- Verschiebt die Guardian-Modulnavigation in eine horizontale Leiste über den Seiteninhalt.
+- Untermenüs klappen unter dem jeweiligen Menüpunkt auf; bei schmalen Fenstern bricht die Leiste passend um.
+
+## 0.28.72 – Lesbarkeit aller Guardian-Menüs
+
+- Vereinheitlicht Kontrast und Schriftgrößen für Navigation, Statushinweise, Tabellen, Formulare und Karten in hellem und dunklem Plesk-Thema.
+- Richtet die Fail2Ban-Defaultfelder responsiv aus und trennt Feldtitel sichtbar von Eingaben; die Defaults liegen unter **Firewall → Fail2Ban & Sperrlisten**.
+
+## 0.28.71 – Lesbares Plesk-Farbthema fuer die Guardian-Navigation
+
+- Korrigiert den Kontrast der Sentinel-Seitenleiste: Plesk-Farbvariablen konnten einen dunklen Hintergrund mit dunkler Schrift mischen.
+- Definiert passende, unabhaengige Farben fuer helles und dunkles Plesk-Thema, einschliesslich Menuepunkten, Untermenues und Auswahlfeldern.
+
+## 0.28.70 – Rueckleitung zum aktiven Guardian-Menue
+
+- Formulare aus „Webschutz & PHP“ kehren nach dem Speichern wieder zum aufrufenden Menue zurueck statt in die veraltete Verwaltungs-Route umzuleiten.
+- Server-seitige Rueckfallzuordnung waehlt passend zum Vorgang Webschutz, Malware Scanner oder Verwaltung; Ruecksprungziele sind auf bekannte Tabs begrenzt.
+- Das Ergebnis einer Verwaltungsaktion bleibt nach der Rueckleitung oben auf der Seite sichtbar.
+
+## 0.28.69 – Gemeinsame NGINX-Zonen mit Regeln je Plesk-Website
+
+- Fuehrt eine zentrale Guardian-Include-Datei im globalen NGINX-`http`-Kontext und getrennte, markierte `vhost_nginx.conf`-Regeln pro Domain.
+- Jede Website erhaelt eine eigene Rate-Limit-Zone und kann unabhaengig auf Messmodus, 429-Sperre oder Aus gestellt werden.
+- Plesk erzeugt die Website-Konfiguration neu; NGINX wird vor dem Reload mit `nginx -t` geprueft. Fehler loesen den Rueckbau der betroffenen Dateien und Konfiguration aus.
+- Fingerprint-gebundene Backups erlauben Rollback je Website; fremde Konfigurationsinhalte ausserhalb des Guardian-Regelblocks bleiben erhalten.
+- Die Verwaltung zeigt globale Zonen- und Website-Regelstatus getrennt an. Messmodus bleibt Standard; Regeln werden nicht automatisch aktiviert.
+
+## 0.28.68 – 30-Tage-Verlauf für Webschutz-Ereignisse
+
+- Liest ModSecurity-Ereignisse aus der aktuellen Datei sowie numerisch rotierten und komprimierten Audit-Logs.
+- Speichert erfasste Ereignisse geschützt im Guardian-Datenverzeichnis und pflegt den Verlauf stündlich, damit die System-Logrotation ihn nicht nach wenigen Tagen entfernt.
+- Zeigt standardmäßig die letzten 30 Tage; die Oberfläche listet bis zu 200 neueste Einträge und meldet Abdeckungs- oder Speichergrenzen.
+- Trennt beim HTTP-Schutz die Verfügbarkeit des NGINX-`limit_req`-Moduls von aktiven Rate-Limit-Regeln in der Konfiguration.
+- Fügt Tests für rotierte Logs, den Zeitraumfilter und Verlauf nach Entfernung der System-Logs hinzu.
+
 ## 0.28.61 – Baseline-Speicherquote je Domain
 
 - Begrenzt gespeicherte Good-File-Baselines zusaetzlich auf 128 MiB je Domain; die globale Grenze bleibt 512 MiB.

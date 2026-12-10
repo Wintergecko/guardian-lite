@@ -317,8 +317,8 @@ $domainSelect = function () use ($esc) {
   <?php endif; ?>
   </section>
   <section class="guardian-card guardian-subsection" id="guardian-webshield-config">
-  <h3>WAF und HTTP-Botlimits</h3>
-  <p>Verwaltet eine Guardian-Regeldatei fuer genau eine ausgewaehlte Domain. Bestehende Regeln bleiben erhalten. Benoetigt Apache ModSecurity v2 mit SecDataDir. Ein neues Ziel ersetzt das bisherige Guardian-Ziel. Hinter Proxies muss REMOTE_ADDR bereits die korrekte Besucher-IP enthalten.</p>
+  <h3>HTTP-Bot-/Flood-Schutz (ModSecurity)</h3>
+  <p><strong>Apache-ModSecurity-Regeln: Bereitstellung pro Website erforderlich.</strong> Dieser Guardian-Regelsatz verwaltet derzeit eine Zieldomain; ein neues Ziel ersetzt das bisherige Guardian-Ziel. Bestehende fremde Regeln bleiben erhalten. Benoetigt Apache ModSecurity v2 mit SecDataDir. Hinter Proxies muss REMOTE_ADDR bereits die korrekte Besucher-IP enthalten.</p>
   <?php $wafState = is_array($management['waf'] ?? null) ? $management['waf'] : []; ?>
   <div class="guardian-waf-status">
     <span class="guardian-status-label">Guardian-Regelstatus</span>
@@ -342,6 +342,77 @@ $domainSelect = function () use ($esc) {
   <?php foreach ($management['backups'] ?? [] as $backup): if (($backup['kind'] ?? '') === 'waf') {
       $form('waf-restore', ['backup' => $backup['id'], 'sha256' => $management['waf_sha256'] ?? ''], 'WAF-Rollback ' . $backup['created_at'], 'Guardian-WAF-Regeln aus diesem Backup wiederherstellen und Apache neu laden?');
   } endforeach; ?>
+  <section class="guardian-crs-box guardian-nginx-rate-box">
+    <h4>NGINX-Bot-/Flood-Schutz <span>mehrere Websites getrennt</span></h4>
+    <?php
+    $nginxResult = is_array($this->managementResult ?? null) ? $this->managementResult : [];
+    $nginxOperation = $nginxResult['operation'] ?? '';
+    if (in_array($nginxOperation, ['nginx-rate-preview', 'nginx-rate-set', 'nginx-rate-restore'], true)
+        || ($nginxOperation === 'backup-delete' && ($nginxResult['return_tab'] ?? '') === 'more')):
+        $nginxOk = !empty($nginxResult['ok']);
+        $nginxDetails = is_array($nginxResult['result'] ?? null) ? $nginxResult['result'] : [];
+        $nginxNotice = $nginxOk
+            ? ($nginxDetails['message'] ?? 'Vorschau bereit.')
+            : ($nginxResult['error'] ?? 'Die Aktion konnte nicht abgeschlossen werden.');
+    ?>
+      <div class="guardian-alert" role="<?= $nginxOk ? 'status' : 'alert' ?>">
+        <strong><?= $nginxOk ? 'Erfolgreich' : 'Aktion fehlgeschlagen' ?></strong>
+        <?php if (!empty($nginxDetails['domain'])): ?> · <?= $esc($nginxDetails['domain']) ?><?php endif; ?>
+        <p><?= $esc($nginxNotice) ?></p>
+        <?php if ($nginxOk && $nginxOperation === 'nginx-rate-preview'): ?>
+          <?= $renderResult('Vorgesehene NGINX-Regeln', $nginxDetails) ?>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
+    <p>Guardian legt eine gemeinsame Zone-Datei in NGINX' globalem <code>http</code>-Kontext an und je Website eine eigene Zone sowie einen markierten Regelblock in Plesks <code>vhost_nginx.conf</code>. Die Plesk-vHost-Konfiguration wird neu erzeugt, mit <code>nginx -t</code> geprüft und NGINX danach neu geladen. Pro Website gilt ein eigenes Anfragebudget je Besucher-IP.</p>
+    <p><strong>Nur messen</strong> ist vorausgewählt und nutzt NGINX Dry-Run ohne Anfragen zu blockieren. „429 durchsetzen“ sperrt überschüssige Anfragen für die ganze Website. Vorher echte Besucher-IP hinter Proxy/CDN prüfen und zunächst im Messmodus beobachten. NGINX kann kurzfristig bis zu 20 zusätzliche Anfragen verzögern. Überschüssige Anfragen erhalten im Durchsetzungsmodus HTTP 429; die Meldung hier bestätigt das Anwenden der Konfiguration.</p>
+    <?php $nginxRate = is_array($management['nginx_rate'] ?? null) ? $management['nginx_rate'] : []; ?>
+    <p class="guardian-crs-status">Globale Guardian-Zone: <strong><?= $esc($nginxRate['zones_state'] ?? 'unbekannt') ?></strong>
+      <?php if (!empty($nginxRate['error'])): ?> · <?= $esc($nginxRate['error']) ?><?php endif; ?></p>
+    <?php $nginxRateSites = is_array($nginxRate['sites'] ?? null) ? $nginxRate['sites'] : []; ?>
+    <?php if ($nginxRateSites): ?>
+      <div class="guardian-scroll"><table><thead><tr><th>Website</th><th>Modus</th><th>Grenzwert</th><th>Dateistatus</th></tr></thead><tbody>
+        <?php foreach ($nginxRateSites as $site): if (!is_array($site)) { continue; } ?>
+          <tr><td><?= $esc($site['domain'] ?? '') ?></td>
+            <td><?= ($site['mode'] ?? '') === 'detect' ? 'Nur messen' : (($site['mode'] ?? '') === 'enforce' ? '429 durchsetzen' : 'Aus') ?></td>
+            <td><?= (int)($site['limit'] ?? 0) ?> Anfragen / IP / Minute</td>
+            <td><?= $esc($site['state'] ?? 'unbekannt') ?></td></tr>
+        <?php endforeach; ?>
+      </tbody></table></div>
+    <?php else: ?><p class="guardian-small">Noch keine Guardian-NGINX-Website-Regeln konfiguriert.</p><?php endif; ?>
+    <form class="guardian-waf-form" method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'manage')) ?>">
+      <input type="hidden" name="csrf" value="<?= $esc($this->csrf) ?>">
+      <input type="hidden" name="sha256" value="<?= $esc($management['nginx_rate_sha256'] ?? '') ?>">
+      <div class="guardian-waf-fields">
+        <label>Website <?php $domainSelect(); ?></label>
+        <label>Modus <select name="mode"><option value="detect" selected>Nur messen (kein Block)</option><option value="enforce">429 durchsetzen</option><option value="off">Schutz fuer diese Website entfernen</option></select></label>
+        <label>Anfragen je IP / Minute <input name="limit" type="number" min="10" max="10000" value="120" required></label>
+      </div>
+      <div class="guardian-button-row">
+        <button class="guardian-button guardian-button-secondary" name="operation" value="nginx-rate-preview">Vorschau</button>
+        <button class="guardian-button" name="operation" value="nginx-rate-set" onclick="return confirm('NGINX-Regeln nur fuer die ausgewaehlte Website installieren? Plesk erzeugt die vHost-Konfiguration neu; nginx -t und Reload werden ausgefuehrt. Im Modus 429 durchsetzen koennen Anfragen abgewiesen werden.');">Website-Regeln anwenden</button>
+      </div>
+    </form>
+    <?php $nginxRateBackups = array_values(array_filter($management['backups'] ?? [], static function ($item) { return is_array($item) && ($item['kind'] ?? '') === 'nginx-rate'; })); ?>
+    <?php $nginxProtectedBackups = array_column($nginxRateSites, 'backup'); ?>
+    <?php if ($nginxRateBackups): ?><h5>Website-Rollbacks</h5><div class="guardian-scroll"><table><thead><tr><th>Website</th><th>Erstellt</th><th>Aktion</th></tr></thead><tbody>
+      <?php foreach ($nginxRateBackups as $backup): if (!preg_match('/^[a-f0-9]{32}$/D', (string)($backup['id'] ?? '')) || !preg_match('/^[A-Za-z0-9.-]{1,253}$/D', (string)($backup['identity'] ?? ''))) { continue; } ?>
+        <tr><td><?= $esc($backup['identity']) ?></td><td><?= $esc($backup['created_at'] ?? '') ?></td><td>
+          <form method="post" action="<?= $esc(pm_Context::getActionUrl('index', 'manage')) ?>" onsubmit="return confirm('Vorherige Guardian-NGINX-Regeln dieser Website wiederherstellen und NGINX testen/laden?');">
+            <input type="hidden" name="csrf" value="<?= $esc($this->csrf) ?>"><input type="hidden" name="operation" value="nginx-rate-restore">
+            <input type="hidden" name="domain" value="<?= $esc($backup['identity']) ?>"><input type="hidden" name="backup" value="<?= $esc($backup['id']) ?>">
+            <input type="hidden" name="sha256" value="<?= $esc($management['nginx_rate_sha256'] ?? '') ?>"><button class="guardian-button guardian-button-secondary">Rollback</button>
+          </form>
+          <?php if (in_array($backup['id'], $nginxProtectedBackups, true)): ?>
+            <small>Aktueller Wiederherstellungspunkt · geschützt</small>
+          <?php else:
+            $form('backup-delete', ['backup' => $backup['id'], 'return_tab' => 'more'],
+                'Backup löschen', 'Dieses ältere NGINX-Backup dauerhaft löschen?');
+          endif; ?>
+        </td></tr>
+      <?php endforeach; ?>
+    </tbody></table></div><?php endif; ?>
+  </section>
   <section class="guardian-crs-box"><h4>OWASP Core Rule Set <span>Signaturgepruefte Regelbasis</span></h4>
   <?php $crs = is_array($management['crs'] ?? null) ? $management['crs'] : []; ?>
   <p>Guardian kann das offizielle CRS-4-Minimalpaket herunterladen und dessen GPG-Signatur gegen den fest gepinnten OWASP-Fingerprint pruefen. Bereitstellen aendert noch keine Apache-Konfiguration. Aktivierung erfolgt separat nach Apache-Konfigurationstest; zuerst Plesk-ModSecurity auf einer Testdomain im Erkennungsmodus pruefen. Benoetigt Apache ModSecurity v2, mod_unique_id und gnupg.</p>
@@ -429,11 +500,13 @@ $domainSelect = function () use ($esc) {
   </form>
   <?php $baselineInventory = $management['baseline_inventory'] ?? []; ?>
   <?php if (!empty($baselineInventory)): ?>
-    <div class="guardian-scroll"><table><thead><tr><th>Domain / ID</th><th>Erstellt</th><th>Dateien / Groesse</th><th>Status / Aktion</th></tr></thead><tbody>
+    <div class="guardian-scroll"><table><thead><tr><th>Domain / ID</th><th>Erstellt</th><th>Dateien / Groesse</th><th>Quelle / Freigabe</th><th>Status / Aktion</th></tr></thead><tbody>
     <?php foreach ($baselineInventory as $baseline): ?>
+      <?php $sourceScan = $baseline['source_scan'] ?? ''; $hasSourceScan = is_string($sourceScan) && preg_match('/^[a-f0-9]{32}$/D', $sourceScan) === 1; ?>
       <tr><td><?= $esc($baseline['domain'] ?: 'Unvollstaendige Baseline') ?><br><small><?= $esc($baseline['id']) ?></small></td>
         <td><?= $esc($baseline['created_at'] ?: 'unbekannt') ?></td>
         <td><?= $esc($baseline['files']) ?> / <?= $esc($formatBytes($baseline['bytes'])) ?></td>
+        <td><?php if ($hasSourceScan): ?>Sauberer Vollscan<br><code><?= $esc($sourceScan) ?></code><?php else: ?>Herkunft nicht belegt<?php endif; ?><br><small><?= !empty($baseline['administrator_attested']) ? 'Administratorfreigabe · kein Hersteller-Nachweis' : 'Freigabeherkunft unbekannt' ?></small></td>
         <td><?= !empty($baseline['autorepair']) ? 'Fuer Auto-Reparatur aktiv' : (!empty($baseline['active']) ? 'Ausgewaehlt, Auto-Reparatur aus' : 'Historisch / unvollstaendig') ?>
           <?php if (empty($baseline['autorepair'])) { $fields = ['baseline_id' => $baseline['id']]; if (!empty($baseline['domain'])) { $fields['domain'] = $baseline['domain']; }
             $form('baseline-delete', $fields, 'Dauerhaft loeschen', 'Diese Baseline dauerhaft loeschen? Damit geht die Good-File-Wiederherstellungsquelle verloren.'); } ?>
@@ -449,6 +522,9 @@ $domainSelect = function () use ($esc) {
       $globalIgnored = is_string($sha) && in_array($sha, $currentGlobalIgnoreHashes, true);
       $findingIgnored = !empty($finding['ignored']) || $globalIgnored || (is_string($sha) && in_array($sha, $currentIgnoreHashes, true)); ?>
     <p><?= $esc($finding['path']) ?> · <?= $findingIgnored ? ($globalIgnored || ($finding['ignore_scope'] ?? '') === 'global' ? 'Global ignoriert (SHA-256)' : 'Domain ignoriert (SHA-256)') : $esc($finding['state']) ?></p>
+    <?php if (($finding['state'] ?? '') === 'repaired'): ?>
+      <p class="guardian-small">Reparaturquelle: Baseline <code><?= $esc($finding['baseline'] ?? 'unbekannt') ?></code> · Good-File SHA-256 <code><?= $esc($finding['repaired_sha256'] ?? '') ?></code></p>
+    <?php endif; ?>
     <?php if (($finding['state'] ?? '') === 'found' && !$findingIgnored) { $form('repair', ['jobid' => $this->scan['id'], 'index' => $i], 'Aus Baseline reparieren', 'Datei durch die freigegebene Baseline ersetzen? Original bleibt in Quarantaene.'); }
       if (($finding['state'] ?? '') === 'repaired') { $form('repair-rollback', ['jobid' => $this->scan['id'], 'index' => $i], 'Reparatur zuruecknehmen', 'Infiziertes Original wiederherstellen? Malware kann danach wieder aktiv sein.'); } ?>
   <?php endforeach; endif; ?>

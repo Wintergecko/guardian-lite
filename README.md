@@ -1,4 +1,4 @@
-# Guardian Lite 0.28.61 – Plesk Security (Linux)
+# Guardian Lite 0.28.76 – Plesk Security (Linux)
 
 **Entwicklungsstand:** Die zwoelf Module des Sentinel-Gesamtauftrags sind noch
 nicht vollstaendig umgesetzt. Implementierung, lokale Tests, offene Funktionen
@@ -25,9 +25,9 @@ Open-Source-Sicherheitszentrale fuer Plesk Obsidian **18.0.55 oder neuer** auf L
 | Plesk Firewall | Guardian-IP-Sperren mit TTL, kommentierte Guardian-IP-Ausnahmen und manuelle Plesk-Portfreigaben/-sperren fuer einzelne Quell-IPs; Plesk-60-Sekunden-Rollback und explizite Bestaetigung | Plesk Firewall installiert/aktiv; IP-Ausnahmen schuetzen nur vor kuenftigen Guardian-Sperren und heben keine Plesk-/Provider-Regeln auf; globale Port-Policies und Greylist fehlen |
 | Firewall-Dashboard | Zaehler, Suche/Filter und Anzeige von Plesks Erlauben-/Sperrregeln; globaler Modul-Debugschalter fuer Helper, Verwaltungsmanager, Updater und Firewall, standardmaessig aus | Greylist, Bot-Challenge, externe Reputation und Aenderung fremder Regeln fehlen; nur Plesk-native Regeln werden gelesen |
 | Dashboard-Karte fuer Sperr-IP-Adressen | Laenderkarte fuer aktuell sichtbare Fail2Ban-/CrowdSec-IP-Sperren und die letzten blockierten WAF-IP-Adressen; rein lokale DB-IP-Lite-Abfrage | Benötigt `python3-maxminddb` und die monatlich aktualisierte DB-IP-Lite Country MMDB unter `/var/lib/guardian-lite/management/dbip-country-lite.mmdb`; Listen sind begrenzt und Geo-IP-Standorte ungenau, insbesondere bei VPN/Proxy/Anycast |
-| WAF | ModSecurity-Loganzeige, Domain-Modus und Guardian-Regelverwaltung | Apache ModSecurity v2, `mod_unique_id` und `SecDataDir` erforderlich; Plesk-WAF muss fuer Blockieren aktiv sein |
+| WAF | ModSecurity-Ereignisse aus aktiven und rotierten Audit-Logs, privater stündlicher 30-Tage-Verlauf, 200 neueste Ereignisse in der Oberfläche | Apache ModSecurity v2, `mod_unique_id` und `SecDataDir` erforderlich; die Tabelle zeigt höchstens 200 Einträge und der Guardian-Verlauf ist auf 10000 Ereignisse begrenzt |
 | OWASP Core Rule Set | Signaturgeprueftes CRS-v4-Minimalpaket bereitstellen, getrennt aktivieren und zur vorherigen Guardian-Konfiguration zurueckrollen | `gnupg`, Apache ModSecurity v2 und `mod_unique_id`; Aktivierung ist eine globale Apache-Regelquelle und muss zuerst im Erkennungsmodus auf einer Testdomain geprueft werden; Guardian schaltet keine Plesk-WAF-Modi um |
-| HTTP-Botlimits | Guardian-Regeln fuer einen Zielhost, Vorschau, Erkennen/429-Sperren, Rollback | Korrekte Real-IP-Konfiguration; kein Netzwerk-DDoS-Schutz |
+| HTTP-Bot-/Flood-Schutz | Apache-ModSecurity mit Vorschau und Rollback; zusaetzlich zentrale NGINX-Zonendatei mit unabhaengigen Zonen und Plesk-Regeln je Website, Messmodus/429-Sperre und Website-Rollback | NGINX-Messmodus ist Standard; Real-IP muss bei Proxies stimmen. Das Limit gilt je Besucher-IP und Domain. Kein Netzwerk-DDoS-Schutz |
 | PHP-Runtime | Snuffleupagus-Build aus festem Commit, Simulation, Aktivierung | Passendes Plesk-Entwicklerpaket plus git/gcc/make/autoconf; PHP 8.0–8.5; pro Handler wirksam |
 | PHP-Backup/Rollback | GUI mit Fingerprint-Pruefung, Recovery-Backup und FPM-Pruefung/Reload | Echte Plesk-Requests und Handler-Zuordnung auf dem Testserver pruefen |
 | Good-File-Reparatur | Baselines, manuelle und opt-in automatische Reparatur nach Vollscans, Rollback | Admin-freigegebene Quelle; keine Hersteller-Signatur; unbekannte Dateien bleiben unveraendert |
@@ -60,9 +60,9 @@ Das installierbare ZIP liegt im [GitHub-Release](https://github.com/Wintergecko/
 
 ```bash
 # Neuinstallation
-plesk bin extension -i /root/guardian-lite-0.28.61.zip
+plesk bin extension -i /root/guardian-lite-0.28.76.zip
 # Vorhandene Installation aktualisieren
-plesk bin extension -g /root/guardian-lite-0.28.61.zip
+plesk bin extension -g /root/guardian-lite-0.28.76.zip
 # Installierte Erweiterungen anzeigen
 plesk bin extension -l
 ```
@@ -89,7 +89,7 @@ php tests/php_scan_controller_smoke.php
 php tests/plesk_updater_smoke.php
 php tests/php_management_smoke.php
 sudo python3 -m unittest discover -s tests -v
-python3 tools/build_release.py --tag v0.28.61
+python3 tools/build_release.py --tag v0.28.76
 ```
 
 Die Linux-CI prueft Python 3.11/3.12/3.13 auf Ubuntu 22.04/24.04, PHP-Controller und Templates, lokale PHP-HTTP-Requests und echte ModSecurity-HTTP-Limits. Ein gesonderter nativer Buildtest kompiliert Snuffleupagus und prueft Simulation, Blockieren und Rollback mit System-PHP in einer isolierten VM. Das ist kein Nachweis fuer produktive Plesk-FPM-Requests.

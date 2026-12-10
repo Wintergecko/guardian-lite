@@ -1,6 +1,7 @@
 """Security and workflow tests, run without Plesk or live firewall changes."""
 import importlib.machinery
 import importlib.util
+import gzip
 import json
 import os
 import pathlib
@@ -216,6 +217,84 @@ class NewFeatureTests(unittest.TestCase):
         self.assertEqual(events[0]['ip'], '198.51.100.8')
         self.assertEqual(events[0]['ts'], '2026-11-06T12:34:56.123456')
         self.assertTrue(events[0]['blocked'])
+
+    def test_waf_status_reads_active_and_rotated_logs_for_last_30_days(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp) / 'guardian-state'
+            root.mkdir(mode=0o700)
+            log = pathlib.Path(temp) / 'modsec_audit.log'
+            now = h.datetime.datetime.now(h.datetime.timezone.utc)
+
+            def audit_event(days_ago, rule_id, ip):
+                timestamp = (now - h.datetime.timedelta(days=days_ago)).strftime(
+                    '%d/%b/%Y:%H:%M:%S +0000')
+                return ('[' + timestamp + '] [client ' + ip + '] ModSecurity: '
+                        'Access denied [id "' + rule_id + '"] [severity "CRITICAL"]\n')
+
+            log.write_text(audit_event(1, '942100', '203.0.113.8'), encoding='utf-8')
+            with gzip.open(str(log) + '.1.gz', 'wt', encoding='utf-8') as archive:
+                archive.write(audit_event(2, '920100', '198.51.100.9'))
+                archive.write(audit_event(31, '930100', '192.0.2.10'))
+            pathlib.Path(str(log) + '.2').write_text(
+                audit_event(4, '911100', '203.0.113.11'), encoding='utf-8')
+
+            with mock.patch.object(h, 'ROOT', root), mock.patch.object(h, 'MODSEC_LOG', log), \
+                    mock.patch.object(h, 'prepare_dir'):
+                status = h.waf_status()
+
+            self.assertTrue(status['available'])
+            self.assertEqual(status['window_days'], 30)
+            self.assertEqual(status['files_scanned'], 3)
+            self.assertEqual([event['rule'] for event in status['recent_events']],
+                             ['942100', '920100', '911100'])
+            self.assertTrue(all(event['epoch'] >= int(time.time()) - 30 * 86400
+                                for event in status['recent_events']))
+            self.assertTrue(all(event['blocked'] for event in status['recent_events']))
+
+    def test_waf_status_limits_combined_history_to_200_newest_events(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp) / 'guardian-state'
+            root.mkdir(mode=0o700)
+            log = pathlib.Path(temp) / 'modsec_audit.log'
+            now = h.datetime.datetime.now(h.datetime.timezone.utc)
+            rows = []
+            for index in range(250):
+                timestamp = (now - h.datetime.timedelta(seconds=index)).strftime(
+                    '%d/%b/%Y:%H:%M:%S +0000')
+                rows.append('[' + timestamp + '] [client 203.0.113.8] ModSecurity: '
+                            'Access denied [id "942100"] [severity "CRITICAL"]\n')
+            log.write_text(''.join(rows), encoding='utf-8')
+
+            with mock.patch.object(h, 'ROOT', root), mock.patch.object(h, 'MODSEC_LOG', log), \
+                    mock.patch.object(h, 'prepare_dir'):
+                status = h.waf_status()
+
+            self.assertEqual(len(status['recent_events']), 200)
+            self.assertTrue(status['events_limited'])
+            self.assertEqual(status['recent_events'][0]['epoch'],
+                             max(event['epoch'] for event in status['recent_events']))
+
+    def test_waf_status_keeps_history_after_system_log_rotation_removes_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp) / 'guardian-state'
+            root.mkdir(mode=0o700)
+            log = pathlib.Path(temp) / 'modsec_audit.log'
+            timestamp = h.datetime.datetime.now(h.datetime.timezone.utc).strftime(
+                '%d/%b/%Y:%H:%M:%S +0000')
+            log.write_text('[%s] [client 203.0.113.8] ModSecurity: Access denied '
+                           '[id "942100"] [severity "CRITICAL"]\n' % timestamp,
+                           encoding='utf-8')
+
+            with mock.patch.object(h, 'ROOT', root), mock.patch.object(h, 'MODSEC_LOG', log), \
+                    mock.patch.object(h, 'prepare_dir'):
+                first = h.waf_status()
+                log.unlink()
+                second = h.waf_status()
+
+            self.assertEqual(len(first['recent_events']), 1)
+            self.assertEqual(len(second['recent_events']), 1)
+            self.assertEqual(second['history_event_count'], 1)
+            self.assertTrue(second['available'])
 
     def test_findings_ignore_outside_root_and_traversal(self):
         with tempfile.TemporaryDirectory() as tmp:

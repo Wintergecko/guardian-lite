@@ -2,6 +2,7 @@ import importlib.machinery
 import importlib.util
 import pathlib
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -33,10 +34,30 @@ class SecurityModulesTest(unittest.TestCase):
             self.assertTrue(result['configs'][0]['rules_configured'])
             self.assertFalse(result['confirmed'], 'Static config must not claim runtime protection')
 
-    def test_http_status_never_claims_active_protection(self):
-        status = helper.http_flood_status()
+    def test_http_status_distinguishes_available_module_from_configured_rules(self):
+        version = SimpleNamespace(returncode=0, stdout='',
+                                  stderr='nginx version: nginx/1.26.0\nconfigure arguments: --with-http_ssl_module')
+        config = SimpleNamespace(returncode=0, stdout='http {\n limit_req_zone $binary_remote_addr zone=one:10m rate=5r/s;\n server {\n  limit_req zone=one;\n }\n}', stderr='')
+        with mock.patch.object(helper, 'binary', return_value='/usr/sbin/nginx'), \
+                mock.patch.object(helper, 'execute', side_effect=[version, config]):
+            status = helper.http_flood_status()
+        self.assertTrue(status['nginx_rate_module_known'])
+        self.assertTrue(status['nginx_rate_module_detected'])
+        self.assertTrue(status['nginx_config_inspected'])
+        self.assertTrue(status['nginx_rate_rules_detected'])
         self.assertFalse(status['protection_confirmed'])
-        self.assertFalse(status['nginx_rate_module_detected'])
+
+    def test_http_status_does_not_claim_rules_when_nginx_has_none(self):
+        version = SimpleNamespace(returncode=0, stdout='',
+                                  stderr='nginx version: nginx/1.26.0\nconfigure arguments: --with-http_ssl_module')
+        config = SimpleNamespace(returncode=0, stdout='http { server { listen 80; } }', stderr='')
+        with mock.patch.object(helper, 'binary', return_value='/usr/sbin/nginx'), \
+                mock.patch.object(helper, 'execute', side_effect=[version, config]):
+            status = helper.http_flood_status()
+        self.assertTrue(status['nginx_rate_module_detected'])
+        self.assertTrue(status['nginx_config_inspected'])
+        self.assertFalse(status['nginx_rate_rules_detected'])
+        self.assertFalse(status['protection_confirmed'])
 
     def test_policy_files_packaged(self):
         self.assertTrue((ROOT / 'security/php-runtime/guardian.rules').is_file())

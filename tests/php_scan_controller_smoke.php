@@ -35,7 +35,7 @@ class pm_ApiCli {
             return ['code' => 1, 'stdout' => '{"ok":false,"error":"Berechtigung verweigert"}'];
         }
         return ['code' => 0, 'stdout' => json_encode([
-            'ok' => true, 'domain' => $args[1], 'enabled' => $args[2] === 'on',
+            'ok' => true, 'domain' => $args[1], 'enabled' => $args[2] === 'on', 'interval_hours' => (int)$args[3],
         ])];
     }
 }
@@ -66,7 +66,7 @@ $_SESSION['guardian_lite_csrf'] = str_repeat('a', 64);
 $controller = new IndexController();
 $controller->request->post = ['csrf' => str_repeat('a', 64), 'domain' => 'example.com', 'mode' => 'on'];
 try { $controller->scheduleAction(); } catch (RedirectForTest $e) {}
-check(pm_ApiCli::$lastArgs === ['schedule-set', 'example.com', 'on'], 'schedule-set was not called');
+check(pm_ApiCli::$lastArgs === ['schedule-set', 'example.com', 'on', '24'], 'schedule-set was not called');
 check($controller->lastRedirect === pm_Context::getBaseUrl() . '#guardian-tab-malware', 'wrong redirect');
 $record = json_decode(pm_Settings::get('guardian_malware_last_action_v1'), true);
 check(is_array($record) && $record['ok'] === true && $record['domain'] === 'example.com', 'success not persisted');
